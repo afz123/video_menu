@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { GlassCard } from '../../components/ui/GlassCard';
+import { REMOVE_TELEGRAM, telegramPayload } from './telegramSettings';
 import { GoldButton } from '../../components/ui/GoldButton';
 import { menuService } from '../../services/menuService';
 import { AVAILABLE_LANGUAGES } from '../../context/LanguageContext';
@@ -38,8 +39,8 @@ export const RestaurantSettings = ({
     call_types_enabled: restaurant?.call_types_enabled || ['waiter', 'bill', 'sommelier', 'hookah', 'admin'],
     service_charge_percent: restaurant?.service_charge_percent ?? 10.0,
     telegram_enabled: Boolean(restaurant?.telegram_enabled),
-    telegram_bot_token: restaurant?.telegram_bot_token || '',
-    telegram_chat_id: restaurant?.telegram_chat_id || ''
+    telegram_bot_token: '',
+    telegram_chat_id: ''
   });
 
   const [isSaving, setIsSaving] = useState(false);
@@ -48,6 +49,8 @@ export const RestaurantSettings = ({
   // Telegram test status
   const [isTestingTelegram, setIsTestingTelegram] = useState(false);
   const [telegramTestFeedback, setTelegramTestFeedback] = useState(null);
+  const [hasBotToken, setHasBotToken] = useState(false); // сам токен сервер не возвращает
+  const botReady = Boolean((hasBotToken || formData.telegram_bot_token.trim()) && formData.telegram_chat_id.trim());
 
   useEffect(() => {
     if (restaurant) {
@@ -65,11 +68,39 @@ export const RestaurantSettings = ({
         call_types_enabled: restaurant.call_types_enabled || ['waiter', 'bill', 'sommelier', 'hookah', 'admin'],
         service_charge_percent: restaurant.service_charge_percent ?? 10.0,
         telegram_enabled: Boolean(restaurant.telegram_enabled),
-        telegram_bot_token: restaurant.telegram_bot_token || '',
-        telegram_chat_id: restaurant.telegram_chat_id || ''
+        telegram_bot_token: '',
+        telegram_chat_id: ''
       });
+      loadTelegram(restaurant.slug);
     }
   }, [restaurant]);
+
+  // Открытые ответы API не содержат настроек Telegram, форма берёт их отдельным запросом
+  const loadTelegram = async (slug) => {
+    try {
+      const saved = await menuService.getTelegramSettings(slug);
+      setHasBotToken(saved.has_bot_token);
+      setFormData((prev) => ({
+        ...prev,
+        telegram_enabled: saved.telegram_enabled,
+        telegram_bot_token: '',
+        telegram_chat_id: saved.telegram_chat_id || ''
+      }));
+    } catch (err) {
+      setTelegramTestFeedback({ type: 'error', text: `Не удалось загрузить настройки Telegram: ${err.message}` });
+    }
+  };
+
+  const handleRemoveTelegram = async () => {
+    if (!window.confirm('Удалить токен и чат? Уведомления персоналу перестанут приходить.')) return;
+    try {
+      await menuService.updateRestaurant(restaurant.slug, REMOVE_TELEGRAM);
+      await loadTelegram(restaurant.slug);
+      setTelegramTestFeedback({ type: 'success', text: 'Бот отключён, токен удалён' });
+    } catch (err) {
+      setTelegramTestFeedback({ type: 'error', text: err.message || 'Не удалось удалить токен' });
+    }
+  };
 
   const handleToggleLocale = (code) => {
     setFormData((prev) => {
@@ -91,7 +122,7 @@ export const RestaurantSettings = ({
   };
 
   const handleTestTelegram = async () => {
-    if (!formData.telegram_bot_token.trim() || !formData.telegram_chat_id.trim()) {
+    if (!botReady) {
       setTelegramTestFeedback({
         type: 'error',
         text: 'Пожалуйста, заполните Telegram Bot Token и Chat ID перед отправкой теста'
@@ -105,11 +136,8 @@ export const RestaurantSettings = ({
     try {
       // First persist settings so the test endpoint uses latest credentials
       const currentSlug = restaurant?.slug || formData.slug;
-      await menuService.updateRestaurant(currentSlug, {
-        telegram_enabled: formData.telegram_enabled,
-        telegram_bot_token: formData.telegram_bot_token.trim(),
-        telegram_chat_id: formData.telegram_chat_id.trim()
-      });
+      await menuService.updateRestaurant(currentSlug, telegramPayload(formData));
+      await loadTelegram(currentSlug);
 
       const res = await menuService.testTelegram(currentSlug);
       setTelegramTestFeedback({
@@ -147,9 +175,7 @@ export const RestaurantSettings = ({
         currency: formData.currency,
         call_types_enabled: formData.call_types_enabled,
         service_charge_percent: Number(formData.service_charge_percent) || 0,
-        telegram_enabled: formData.telegram_enabled,
-        telegram_bot_token: formData.telegram_bot_token.trim(),
-        telegram_chat_id: formData.telegram_chat_id.trim(),
+        ...telegramPayload(formData),
         theme_config: {
           ...(restaurant?.theme || {}),
           contact_info: {
@@ -729,7 +755,7 @@ export const RestaurantSettings = ({
 
           {/* Status & Toggle Switch */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            {formData.telegram_enabled && formData.telegram_bot_token && formData.telegram_chat_id && (
+            {formData.telegram_enabled && botReady && (
               <div
                 style={{
                   display: 'inline-flex',
@@ -781,7 +807,8 @@ export const RestaurantSettings = ({
                 type="text"
                 value={formData.telegram_bot_token}
                 onChange={(e) => setFormData({ ...formData, telegram_bot_token: e.target.value })}
-                placeholder="123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ"
+                autoComplete="off"
+                placeholder={hasBotToken ? 'Токен сохранён. Введите новый, чтобы заменить' : '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ'}
                 style={{
                   width: '100%',
                   backgroundColor: 'rgba(255, 255, 255, 0.04)',
@@ -831,7 +858,7 @@ export const RestaurantSettings = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', paddingTop: '6px' }}>
             <button
               type="button"
-              disabled={isTestingTelegram || !formData.telegram_bot_token || !formData.telegram_chat_id}
+              disabled={isTestingTelegram || !botReady}
               onClick={handleTestTelegram}
               style={{
                 backgroundColor: 'rgba(56, 189, 248, 0.14)',
@@ -851,6 +878,25 @@ export const RestaurantSettings = ({
               <Send size={15} />
               <span>{isTestingTelegram ? 'Отправка тестового пуша...' : '⚡ Проверить доставку в Telegram'}</span>
             </button>
+
+            {hasBotToken && (
+              <button
+                type="button"
+                onClick={handleRemoveTelegram}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  borderRadius: '12px',
+                  padding: '10px 18px',
+                  color: '#f87171',
+                  fontWeight: '600',
+                  fontSize: '13px',
+                  cursor: 'pointer'
+                }}
+              >
+                Удалить токен
+              </button>
+            )}
 
             {telegramTestFeedback && (
               <div

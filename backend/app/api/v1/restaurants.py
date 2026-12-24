@@ -13,6 +13,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.core.database import get_db
 from app.core.security import (
     get_current_admin,
+    check_permission,
     check_restaurant_access,
     hash_password,
     hash_password_async,
@@ -26,7 +27,7 @@ from app.models.dish import Dish
 from app.models.media import MediaAsset
 from app.models.service_request import ServiceRequest
 from app.models.admin_user import AdminUser
-from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse
+from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse, TelegramSettingsResponse
 from sqlalchemy import text
 from app.services.telegram_service import TelegramService
 from app.schemas.service_request import (
@@ -182,6 +183,14 @@ async def update_restaurant(
             else:
                 mgr_user.password_hash = restaurant.admin_password_hash
                 mgr_user.username = f"manager_{restaurant.slug}"
+
+    # Форма не знает сохранённый токен и присылает пустое поле: это «не менять». Удаление — явный null
+    for secret in ("telegram_bot_token", "telegram_chat_id"):
+        value = update_dict.get(secret)
+        if isinstance(value, str):
+            update_dict[secret] = value.strip()
+            if not update_dict[secret]:
+                update_dict.pop(secret)
 
     if "ui_config" in update_dict:
         ui_cfg = update_dict.pop("ui_config")
@@ -709,15 +718,18 @@ async def clear_all_service_requests(
 async def get_kds_orders(
     slug: str,
     status: Optional[str] = None,
+    current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Public/Tablet endpoint for Kitchen Display System (KDS).
+    Tablet endpoint for Kitchen Display System (KDS), restaurant staff only.
     Checks if KDS is enabled in restaurant UI config and returns live kitchen orders.
     """
     restaurant = await find_restaurant_by_slug(slug, db)
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
+
+    check_restaurant_access(current_admin, restaurant.id)
 
     modules = restaurant.enabled_modules
     if modules is None:
@@ -786,6 +798,7 @@ async def update_kds_order_status(
     req_id: int,
     payload: dict,
     background_tasks: BackgroundTasks,
+    current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -796,6 +809,7 @@ async def update_kds_order_status(
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
+    check_restaurant_access(current_admin, restaurant.id)
     require_module(restaurant, ModuleAccess.KDS)
 
     req = await db.get(ServiceRequest, req_id)
@@ -853,6 +867,7 @@ async def update_kds_item_status(
     item_idx: int,
     payload: dict,
     background_tasks: BackgroundTasks,
+    current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -862,6 +877,7 @@ async def update_kds_item_status(
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
+    check_restaurant_access(current_admin, restaurant.id)
     require_module(restaurant, ModuleAccess.KDS)
 
     req = await db.get(ServiceRequest, req_id)
@@ -905,6 +921,24 @@ async def update_kds_item_status(
         "item_status": new_item_status,
         "cart_items": req.cart_items
     }
+
+@router.get("/{slug}/telegram-settings", response_model=TelegramSettingsResponse)
+async def get_telegram_settings(
+    slug: str,
+    current_admin: str = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Состояние интеграции для формы настроек, без самого токена."""
+    restaurant = await find_restaurant_by_slug(slug, db)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Ресторан не найден")
+    check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_settings")
+    return TelegramSettingsResponse(
+        telegram_enabled=bool(restaurant.telegram_enabled),
+        telegram_chat_id=restaurant.telegram_chat_id,
+        has_bot_token=bool(restaurant.telegram_bot_token)
+    )
 
 @router.post("/{slug}/test-telegram")
 async def test_telegram_connection(
