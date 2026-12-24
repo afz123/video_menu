@@ -62,7 +62,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
     if username == "superadmin":
         from app.core.security import IMMUTABLE_SUPERADMIN_HASH
         if await verify_password_async(pwd, IMMUTABLE_SUPERADMIN_HASH):
-            token = create_admin_token(role="superadmin", permissions=["*"])
+            token = create_admin_token(role="superadmin", permissions=["*"], username="superadmin")
             return LoginResponse(
                 status="success",
                 token=token,
@@ -75,7 +75,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
         )
         user = u_res.scalars().first()
         if user and user.password_hash and (await verify_password_async(pwd, user.password_hash)):
-            token = create_admin_token(role="superadmin", permissions=["*"])
+            token = create_admin_token(role="superadmin", permissions=["*"], username="superadmin")
             return LoginResponse(
                 status="success",
                 token=token,
@@ -96,7 +96,8 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
                 role=user.role,
                 permissions=user.permissions or (["*"] if user.role == "superadmin" else ["view_menu", "toggle_stop_list", "resolve_requests"]),
                 restaurant_id=user.restaurant_id,
-                restaurant_slug=rest.slug if rest else None
+                restaurant_slug=rest.slug if rest else None,
+                username=user.username
             )
             role_title = "Владелец сети" if user.role == "superadmin" else f"Сотрудник ({user.role})"
             return LoginResponse(
@@ -118,7 +119,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
     master_admin = superadmin_res.scalars().first()
     if master_admin and master_admin.password_hash:
         if await verify_password_async(pwd, master_admin.password_hash):
-            token = create_admin_token(role="superadmin", permissions=["*"])
+            token = create_admin_token(role="superadmin", permissions=["*"], username="superadmin")
             return LoginResponse(
                 status="success",
                 token=token,
@@ -143,7 +144,8 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
                     role="manager",
                     permissions=mgr.permissions or ["*"],
                     restaurant_id=rest.id,
-                    restaurant_slug=rest.slug
+                    restaurant_slug=rest.slug,
+                    username=mgr.username
                 )
                 return LoginResponse(
                     status="success",

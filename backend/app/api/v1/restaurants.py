@@ -26,6 +26,7 @@ from app.models.dish import Dish
 from app.models.media import MediaAsset
 from app.models.service_request import ServiceRequest
 from app.models.admin_user import AdminUser
+from app.models.operations import BackofficeSettings
 from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse
 from sqlalchemy import text
 from app.services.telegram_service import TelegramService
@@ -35,6 +36,8 @@ from app.schemas.service_request import (
     ServiceRequestStatusUpdate
 )
 from app.core.licensing import require_module, ModuleAccess, DEFAULT_MODULES
+from app.services.operations import orders as order_service
+from app.services.operations.common import iso, lock_operations
 
 router = APIRouter(prefix="/restaurants", tags=["Restaurants"])
 
@@ -485,6 +488,12 @@ async def create_service_request(
                 detail="Официант уже уведомлен о вашем вызове и направляется к вашему столу!"
             )
 
+    is_order = data.request_type in ("order", "repeat_order") and bool(data.cart_items)
+    use_pos = is_order and order_service.module_enabled(restaurant, ModuleAccess.POS)
+    if use_pos:
+        # Общий порядок блокировок «учёт, затем блюда» — такой же, как при оплате счёта
+        await lock_operations(db, restaurant.id)
+
     # Stop-list validation with row-level locking (P0: 1.2 Race Condition fix)
     if data.request_type in ("order", "repeat_order") and data.cart_items:
         dish_ids = [
@@ -515,10 +524,14 @@ async def create_service_request(
                     detail=f"Позиция только что встала на стоп: {', '.join(stopped_names)}. Пожалуйста, обновите выбор."
                 )
 
+    # С модулем кассы цены берутся из меню, а не из запроса гостя
+    priced_cart = await order_service.price_cart(db, restaurant, data.cart_items) if use_pos else None
+    cart_items = order_service.public_cart(priced_cart) if use_pos else (data.cart_items or [])
+
     # Compute financial breakdown
     subtotal = 0.0
-    if data.cart_items:
-        for it in data.cart_items:
+    if cart_items:
+        for it in cart_items:
             qty = int(it.get("quantity", 1))
             price = float(it.get("total_price") or it.get("price") or 0.0)
             subtotal += price * qty
@@ -546,7 +559,7 @@ async def create_service_request(
         guest_session_id=data.guest_session_id,
         table_signature=data.table_token,
         guest_comment=data.guest_comment,
-        cart_items=data.cart_items or [],
+        cart_items=cart_items,
         subtotal_amount=round(subtotal, 2),
         service_charge_amount=round(svc_charge, 2),
         tip_percent=round(tip_pct, 1),
@@ -557,6 +570,9 @@ async def create_service_request(
         status="PENDING"
     )
     db.add(req)
+    if use_pos:
+        await db.flush()
+        await order_service.add_ticket(db, restaurant, req, priced_cart, "QR")
     await db.commit()
     await db.refresh(req)
 
@@ -629,6 +645,7 @@ async def update_service_request_status(
     req.status = data.status
     if data.acknowledged_by:
         req.acknowledged_by = data.acknowledged_by
+    await order_service.sync_kitchen_status(db, req.id, data.status)
     await db.commit()
     await db.refresh(req)
     return req
@@ -747,11 +764,15 @@ async def get_kds_orders(
     query = query.order_by(ServiceRequest.created_at.asc())
     res = await db.execute(query)
     orders = res.scalars().all()
+    # Только чтение: экран кухни открыт без авторизации и не должен создавать настройки учёта
+    stations = (await db.execute(select(BackofficeSettings.kitchen_stations).where(
+        BackofficeSettings.restaurant_id == restaurant.id))).scalar_one_or_none()
 
     return {
         "kds_enabled": True,
         "restaurant_name": restaurant.name,
         "kds_config": kds_cfg,
+        "stations": stations or [],
         "orders": [
             {
                 "id": o.id,
@@ -762,7 +783,8 @@ async def get_kds_orders(
                 "status": o.status,
                 "total_amount": o.total_amount,
                 "currency": o.currency,
-                "created_at": o.created_at.isoformat() if o.created_at else None
+                # Z обязателен: без него браузер читает UTC как местное время и таймер кухни врёт
+                "created_at": iso(o.created_at)
             }
             for o in orders
         ]
@@ -796,6 +818,7 @@ async def update_kds_order_status(
         raise HTTPException(status_code=400, detail="status обязателен")
 
     req.status = new_status
+    await order_service.sync_kitchen_status(db, req.id, new_status)
     if payload.get("chef_name"):
         req.acknowledged_by = payload["chef_name"]
 
@@ -865,6 +888,7 @@ async def update_kds_item_status(
     items[item_idx] = {**items[item_idx], "status": new_item_status}
     req.cart_items = items
     flag_modified(req, "cart_items")
+    await order_service.sync_kitchen_status(db, req.id, new_item_status, item_idx)
 
     await db.commit()
     await db.refresh(req)

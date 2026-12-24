@@ -10,7 +10,13 @@ export const DEFAULT_UI_CONFIG = {
     show_categories_tab: true,
     show_settings_tab: true,
     show_theme_tab: true,
-    show_preview_tab: true
+    show_preview_tab: true,
+    show_analytics_tab: true,
+    show_pos_tab: true,
+    show_purchasing_tab: true,
+    show_inventory_tab: true,
+    show_recipes_tab: true,
+    show_finance_tab: true
   },
   header: {
     show_brand_name: true,

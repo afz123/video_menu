@@ -7,17 +7,26 @@ export const MODULES = {
   GUEST_FINANCE: 'guest_finance',
   RESERVATIONS: 'reservations',
   KIOSK: 'kiosk',
-  KDS: 'kds'
+  KDS: 'kds',
+  POS: 'pos',
+  INVENTORY: 'inventory',
+  FINANCE: 'finance',
+  ANALYTICS: 'analytics'
 };
+
+// Набор ресторана, у которого список модулей не задан. Как DEFAULT_MODULES в licensing.py:
+// модули учёта подключаются только явно.
+const OPT_IN_MODULES = [MODULES.POS, MODULES.INVENTORY, MODULES.FINANCE, MODULES.ANALYTICS];
+export const DEFAULT_MODULES = Object.values(MODULES).filter((m) => !OPT_IN_MODULES.includes(m));
 
 const ModuleContext = createContext({
   hasModule: () => true,
-  enabledModules: Object.values(MODULES)
+  enabledModules: DEFAULT_MODULES
 });
 
-export const ModuleProvider = ({ enabledModules = Object.values(MODULES), children }) => {
+export const ModuleProvider = ({ enabledModules = DEFAULT_MODULES, children }) => {
   const modulesSet = useMemo(() => {
-    const list = Array.isArray(enabledModules) ? enabledModules : Object.values(MODULES);
+    const list = Array.isArray(enabledModules) ? enabledModules : DEFAULT_MODULES;
     const set = new Set(list);
     set.add(MODULES.MENU); // Core модуль menu всегда активен
     return set;

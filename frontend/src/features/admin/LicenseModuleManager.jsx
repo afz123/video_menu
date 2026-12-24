@@ -99,6 +99,38 @@ const PACKAGES = [
     priceStr: '+500 смн/мес',
     badge: 'Кухня & Повара',
     desc: 'Кухонный монитор раздачи поваров, тайминг готовки (SLA), звуковой гонг, пуш официанту «Блюдо готово на раздаче».'
+  },
+  {
+    id: 'pos',
+    name: '8. Касса и счета',
+    price: 500,
+    priceStr: '+500 смн/мес',
+    badge: 'Зал & Деньги',
+    desc: 'Счета столов, оплата, скидки, возвраты и кассовые смены.'
+  },
+  {
+    id: 'inventory',
+    name: '9. Склад, закупки и техкарты',
+    price: 500,
+    priceStr: '+500 смн/мес',
+    badge: 'Производство',
+    desc: 'Поставщики, заявки, накладные, остатки, себестоимость и автостоп блюд.'
+  },
+  {
+    id: 'finance',
+    name: '10. Финансы',
+    price: 500,
+    priceStr: '+500 смн/мес',
+    badge: 'Учёт',
+    desc: 'Счета, расходы, прибыль и убытки, движение денег, долги поставщикам.'
+  },
+  {
+    id: 'analytics',
+    name: '11. Аналитика и подсказки',
+    price: 500,
+    priceStr: '+500 смн/мес',
+    badge: 'Управление',
+    desc: 'Показатели, роли блюд в меню, скорость кухни и подсказки, что исправить.'
   }
 ];
 
@@ -126,17 +158,21 @@ export const LicenseModuleManager = ({ restaurant, onSaved }) => {
 
   // Расчет стоимости с учетом пакетных скидок
   const calculateTotal = () => {
-    const activeCount = enabledModules.length;
+    // Скидка пакета действует на его состав, модули учёта добавляются поштучно
+    const premium = BUNDLE_TIERS.find((t) => t.id === 'tier_premium').modules;
+    const bundled = enabledModules.filter((m) => premium.includes(m));
+    const addons = (enabledModules.length - bundled.length) * 500;
+    const activeCount = bundled.length;
     // Проверяем точное совпадение с пакетными тарифами
-    if (activeCount === 7) return 4200; // Пакет Премиум со скидкой
+    if (activeCount === premium.length) return 4200 + addons; // Пакет Премиум со скидкой
     if (
       activeCount === 4 &&
       ['menu', 'ordering', 'service_dispatch', 'guest_finance'].every((m) => enabledModules.includes(m))
     ) {
-      return 3000; // Пакет Бизнес со скидкой
+      return 3000 + addons; // Пакет Бизнес со скидкой
     }
     if (activeCount === 1 && enabledModules.includes('menu')) {
-      return 2000; // Базовый
+      return 2000 + addons; // Базовый
     }
     // Поштучный расчет (2000 база + по 500 за каждый включенный)
     const extraCount = enabledModules.filter((m) => m !== 'menu').length;

@@ -143,6 +143,12 @@ DEFAULT_UI_CONFIG = {
         "show_settings_tab": True,
         "show_theme_tab": True,
         "show_preview_tab": True,
+        "show_analytics_tab": True,
+        "show_pos_tab": True,
+        "show_purchasing_tab": True,
+        "show_inventory_tab": True,
+        "show_recipes_tab": True,
+        "show_finance_tab": True,
     },
     # 7. Блок 1: Управление кухней и таймингами
     "kitchen_pacing": {

@@ -143,7 +143,13 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_categories_tab', label: 'Вкладка «Управление разделами»', desc: 'Структура разделов кухни и бара' },
         { key: 'show_settings_tab', label: 'Вкладка «Настройки заведения»', desc: 'Реквизиты, контакты, Telegram и пароли' },
         { key: 'show_theme_tab', label: 'Вкладка «Стиль & Kiosk Display»', desc: 'Цветовая палитра и параметры киоска' },
-        { key: 'show_preview_tab', label: 'Вкладка «QR-коды & Ссылки»', desc: 'Генератор и печать QR-кодов столов' }
+        { key: 'show_preview_tab', label: 'Вкладка «QR-коды & Ссылки»', desc: 'Генератор и печать QR-кодов столов' },
+        { key: 'show_analytics_tab', label: 'Вкладка «Аналитика»', desc: 'Показатели, прибыль, меню и подсказки' },
+        { key: 'show_pos_tab', label: 'Вкладка «Касса и счета»', desc: 'Зал, счета столов, оплата и кассовые смены' },
+        { key: 'show_purchasing_tab', label: 'Вкладка «Закупки»', desc: 'Поставщики, план закупок и заявки' },
+        { key: 'show_inventory_tab', label: 'Вкладка «Склад»', desc: 'Остатки, накладные, списания и инвентаризация' },
+        { key: 'show_recipes_tab', label: 'Вкладка «Техкарты»', desc: 'Состав, себестоимость и цех каждого блюда' },
+        { key: 'show_finance_tab', label: 'Вкладка «Финансы»', desc: 'Счета, расходы, прибыль и долги поставщикам' }
       ]
     },
     {

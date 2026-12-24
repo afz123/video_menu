@@ -9,7 +9,13 @@ class ModuleAccess:
     RESERVATIONS = "reservations"
     KIOSK = "kiosk"
     KDS = "kds"
+    POS = "pos"
+    INVENTORY = "inventory"
+    FINANCE = "finance"
+    ANALYTICS = "analytics"
 
+# Модули учёта (pos, inventory, finance, analytics) платные и включаются только явно,
+# поэтому в набор по умолчанию не входят.
 DEFAULT_MODULES = [
     ModuleAccess.MENU,
     ModuleAccess.ORDERING,
@@ -27,7 +33,11 @@ MODULE_TITLES = {
     ModuleAccess.GUEST_FINANCE: "Fintech Split-Bill & Tips",
     ModuleAccess.RESERVATIONS: "Spatial Booking & 3D Floor",
     ModuleAccess.KIOSK: "Outdoor Smart Showcase (Kiosk)",
-    ModuleAccess.KDS: "Kitchen Display System (KDS)"
+    ModuleAccess.KDS: "Kitchen Display System (KDS)",
+    ModuleAccess.POS: "Касса и счета",
+    ModuleAccess.INVENTORY: "Склад, закупки и техкарты",
+    ModuleAccess.FINANCE: "Финансы",
+    ModuleAccess.ANALYTICS: "Аналитика"
 }
 
 def require_module(restaurant: Restaurant, module_name: str):

@@ -46,7 +46,7 @@ const ROLES = [
     badgeColor: '#38bdf8',
     icon: UtensilsCrossed,
     desc: 'Оперативный стоп-лист и закрытие вызовов / чеков гостей',
-    defaultPermissions: ['view_menu', 'toggle_stop_list', 'resolve_requests']
+    defaultPermissions: ['view_menu', 'toggle_stop_list', 'resolve_requests', 'operate_pos']
   },
   {
     id: 'chef',
@@ -83,6 +83,36 @@ const PERMISSION_OPTIONS = [
     key: 'manage_staff',
     label: 'Управление персоналом',
     desc: 'Добавление новых сотрудников, выдача паролей и прав'
+  },
+  {
+    key: 'operate_pos',
+    label: 'Работа с кассой',
+    desc: 'Счета столов, приём заказов, оплата и кассовые смены'
+  },
+  {
+    key: 'cancel_orders',
+    label: 'Отмены, скидки и возвраты',
+    desc: 'Удаление позиций, скидка на счёт и возврат денег'
+  },
+  {
+    key: 'manage_purchasing',
+    label: 'Закупки',
+    desc: 'Поставщики, план закупок и заявки'
+  },
+  {
+    key: 'manage_inventory',
+    label: 'Склад и техкарты',
+    desc: 'Накладные, списания, инвентаризация и состав блюд'
+  },
+  {
+    key: 'manage_finance',
+    label: 'Финансы',
+    desc: 'Счета, расходы, оплата поставщикам и отчёт о прибыли'
+  },
+  {
+    key: 'view_analytics',
+    label: 'Аналитика',
+    desc: 'Просмотр показателей и подсказок'
   }
 ];
 

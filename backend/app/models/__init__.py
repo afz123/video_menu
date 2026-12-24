@@ -6,6 +6,7 @@ from app.models.media import MediaAsset
 from app.models.service_request import ServiceRequest
 from app.models.reservation import TableZone, DiningTable, TableReservation
 from app.models.admin_user import AdminUser
+from app.models import operations  # noqa: F401 — регистрирует таблицы учёта в Base.metadata
 
 __all__ = [
     "Base",

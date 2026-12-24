@@ -4,6 +4,8 @@
 
 `menu` (ядро, всегда активно), `ordering`, `service_dispatch`, `guest_finance`, `reservations`, `kiosk`, `kds`.
 
+Модули учёта подключаются отдельно и не входят в `DEFAULT_MODULES`: `pos`, `inventory`, `finance`, `analytics`. Код: `backend/app/services/operations/`, `backend/app/api/v1/backoffice/`, `frontend/src/features/backoffice/`.
+
 Источники истины, менять только вместе:
 - бэкенд: `backend/app/core/licensing.py` — `ModuleAccess`, `DEFAULT_MODULES`, `MODULE_TITLES`, `require_module()`;
 - фронтенд: `frontend/src/context/ModuleContext.jsx` — `MODULES`, `useModules().hasModule()`.

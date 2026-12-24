@@ -6,7 +6,7 @@ import { KDSLayout } from './features/kds/KDSLayout';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { UIConfigProvider } from './context/UIConfigContext';
-import { ModuleProvider, MODULES } from './context/ModuleContext';
+import { DEFAULT_MODULES, ModuleProvider, MODULES } from './context/ModuleContext';
 import { menuService } from './services/menuService';
 
 export default function App() {
@@ -146,7 +146,7 @@ export default function App() {
   }
 
   const restaurant = restaurantData?.restaurant || {};
-  const enabledModules = restaurant.enabled_modules || Object.values(MODULES);
+  const enabledModules = restaurant.enabled_modules || DEFAULT_MODULES;
 
   // 2. Кухонный монитор KDS (/kds/:slug) с изоляцией
   if (routeType === 'kds') {
