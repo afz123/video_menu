@@ -16,6 +16,7 @@ from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
 from app.services.operations import guests, orders
 from app.services.operations.common import ZERO, dec, lock_operations, money
+from app.services.operations.stock import check_stock
 
 KIND_TITLES = {"DELIVERY": "Доставка", "PICKUP": "Самовывоз"}
 MAX_WAITING_PER_PHONE = 3
@@ -24,12 +25,16 @@ MAX_WAITING_TOTAL = 200
 
 async def price(db: AsyncSession, restaurant: Restaurant, items: list[dict]) -> list[dict]:
     """Цены и наличие — только из меню: заказ приходит из интернета."""
-    ids = {i["dish_id"] for i in items}
+    refs = [orders.cart_ref(i) for i in items]
+    if any(dish_id is None for dish_id, _ in refs):
+        raise HTTPException(status_code=404, detail="Блюдо не найдено в меню")
+    ids = {dish_id for dish_id, _ in refs}
     dishes = {d.id: d for d in (await db.execute(select(Dish).where(
         Dish.restaurant_id == restaurant.id, Dish.id.in_(ids)))).scalars().all()}
     if ids - dishes.keys():
         raise HTTPException(status_code=404, detail="Блюдо не найдено в меню")
-    stopped = [orders.localized(d.name_translations, restaurant.default_locale) for d in dishes.values() if not d.is_available]
+    ordered = {dish_id for dish_id, is_pairing in refs if not is_pairing}
+    stopped = [orders.localized(dishes[i].name_translations, restaurant.default_locale) for i in ordered if not dishes[i].is_available]
     if stopped:
         raise HTTPException(status_code=409, detail=f"Закончилось: {', '.join(stopped)}")
     return await orders.price_cart(db, restaurant, [
@@ -40,6 +45,11 @@ async def price(db: AsyncSession, restaurant: Restaurant, items: list[dict]) -> 
 async def create(db: AsyncSession, restaurant: Restaurant, data: dict, source: str) -> DeliveryOrder:
     rules = await guests.program(db, restaurant.id)
     await lock_operations(db, restaurant.id)
+    if data.get("client_key"):
+        sent = (await db.execute(select(DeliveryOrder).where(
+            DeliveryOrder.restaurant_id == restaurant.id, DeliveryOrder.client_key == data["client_key"]))).scalars().first()
+        if sent:
+            return sent
     kind = data["kind"]
     if not (rules.delivery_enabled if kind == "DELIVERY" else rules.pickup_enabled):
         raise HTTPException(status_code=409, detail=f"{KIND_TITLES[kind]} сейчас не принимается")
@@ -57,6 +67,7 @@ async def create(db: AsyncSession, restaurant: Restaurant, data: dict, source: s
             raise HTTPException(status_code=429, detail="Ваши заказы уже ждут подтверждения. Ресторан скоро перезвонит.")
 
     cart = await price(db, restaurant, data["items"])
+    await check_stock(db, restaurant.id, cart)
     total = money(sum((line["_price"] * line["quantity"] for line in cart), ZERO))
     fee = ZERO
     if kind == "DELIVERY":
@@ -69,7 +80,7 @@ async def create(db: AsyncSession, restaurant: Restaurant, data: dict, source: s
         guest_name=data["guest_name"].strip(), guest_phone=data["guest_phone"].strip(),
         address=(data.get("address") or "").strip() or None if kind == "DELIVERY" else None,
         comment=(data.get("comment") or "").strip() or None, due_time=data.get("due_time") or None,
-        cart=orders.public_cart(cart), items_total=total, fee=fee)
+        cart=orders.public_cart(cart), items_total=total, fee=fee, client_key=data.get("client_key"))
     db.add(row)
     await db.flush()
     return row
@@ -80,7 +91,7 @@ async def confirm(db: AsyncSession, restaurant: Restaurant, row: DeliveryOrder, 
     if row.status != "NEW":
         raise HTTPException(status_code=409, detail="Заказ уже обработан")
     cart = await price(db, restaurant, [
-        {"dish_id": line["dish_id"], "quantity": line["quantity"], "comment": line.get("comment"),
+        {"dish_id": line["dish_id"] or line["id"], "quantity": line["quantity"], "comment": line.get("comment"),
          "options": line.get("chosen_options")} for line in row.cart])
     for line, promised in zip(cart, row.cart):
         line["_price"], line["price"] = money(promised["price"]), promised["price"]

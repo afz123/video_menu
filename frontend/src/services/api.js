@@ -1,6 +1,12 @@
 // Lightweight native fetch client with error handling & auth token injection
 const BASE_URL = '/api/v1';
 
+/** Ошибка проверки полей приходит списком: показываем, что исправить, а не JSON. */
+const describeFields = (detail) => {
+  const fields = (Array.isArray(detail) ? detail : []).map((e) => e?.loc?.[e.loc.length - 1]).filter(Boolean);
+  return fields.length ? `Проверьте значения: ${[...new Set(fields)].join(', ')}` : 'Проверьте введённые данные';
+};
+
 async function request(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
   const headers = { ...options.headers };
@@ -30,7 +36,7 @@ async function request(endpoint, options = {}) {
       if (errorJson.detail) {
         errorDetail = typeof errorJson.detail === 'string'
           ? errorJson.detail
-          : JSON.stringify(errorJson.detail);
+          : describeFields(errorJson.detail);
       }
     } catch (_) {}
     const error = new Error(errorDetail);

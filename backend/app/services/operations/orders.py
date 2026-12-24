@@ -15,8 +15,9 @@ from app.models.category import Category
 from app.models.dish import Dish
 from app.models.operations import (
     CashShift, DishProduction, FinanceAccount, FinanceTransaction, OrderPayment, PaymentMethod,
-    SalesOrder, SalesOrderItem, StockMovement,
+    SalesOrder, SalesOrderItem, StaffMember, StockMovement,
 )
+from app.models.reservation import DiningTable
 from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
 from app.services.operations.common import (
@@ -24,10 +25,12 @@ from app.services.operations.common import (
 )
 from app.services.operations import guests
 from app.services.operations.stock import (
-    Ledger, RecipeBook, current_costs, default_warehouse, recipe_cost, refresh_stop_list,
+    Ledger, RecipeBook, check_stock, current_costs, default_warehouse, recipe_cost, refresh_stop_list,
 )
 
 MAX_LINE_QUANTITY = 999
+MAX_ITEM_PRICE = Decimal("99999999")     # выше — опечатка или подделка, а сумма счёта не поместится в базу
+MAX_GUEST_TIP_PERCENT = Decimal(100)     # чаевые, которые гость сам добавляет к заказу
 OFF_PREMISE = ("DELIVERY", "PICKUP")   # источники счёта без стола
 
 
@@ -122,7 +125,8 @@ async def price_cart(db: AsyncSession, restaurant: Restaurant, cart: list[dict])
             client_price = money(item.get("total_price") or item.get("price") or 0)
         except (TypeError, ValueError, ArithmeticError):
             raise HTTPException(status_code=400, detail="Некорректное количество или цена позиции")
-        if not 1 <= quantity <= MAX_LINE_QUANTITY or not client_price.is_finite() or client_price < 0:
+        if not 1 <= quantity <= MAX_LINE_QUANTITY or not client_price.is_finite() \
+                or not 0 <= client_price <= MAX_ITEM_PRICE:
             raise HTTPException(status_code=400, detail="Некорректное количество или цена позиции")
         names = option_names(item.get("chosen_options"))
         line = {
@@ -185,6 +189,13 @@ async def open_order_for_table(db: AsyncSession, restaurant_id: int, table: str)
             SalesOrder.status == "OPEN").order_by(SalesOrder.id.desc()))).scalars().first()
 
 
+async def table_waiter(db: AsyncSession, restaurant_id: int, table: str) -> Optional[str]:
+    """За кем закреплён стол. Ему идут продажи и чаевые, в том числе с заказов по QR."""
+    return (await db.execute(select(DiningTable.waiter).where(
+        DiningTable.restaurant_id == restaurant_id, DiningTable.table_number == table,
+        DiningTable.is_active.is_(True), DiningTable.waiter.isnot(None)))).scalars().first()
+
+
 async def add_ticket(db: AsyncSession, restaurant: Restaurant, request: ServiceRequest, cart: list[dict],
                      source: str, waiter: Optional[str] = None, guests: Optional[int] = None,
                      delivery_fee: Optional[Decimal] = None) -> SalesOrder:
@@ -193,6 +204,8 @@ async def add_ticket(db: AsyncSession, restaurant: Restaurant, request: ServiceR
     delivery_fee задан — это доставка или самовывоз: сбора за обслуживание в зале нет.
     """
     await lock_operations(db, restaurant.id)
+    await check_stock(db, restaurant.id, cart)
+    waiter = await table_waiter(db, restaurant.id, request.table_number) or waiter
     order = await open_order_for_table(db, restaurant.id, request.table_number)
     if order is None:
         order = SalesOrder(
@@ -215,7 +228,42 @@ async def add_ticket(db: AsyncSession, restaurant: Restaurant, request: ServiceR
     order.tip_amount = money(order.tip_amount + Decimal(str(request.tip_amount or 0)))
     recalculate(order)
     await db.flush()
+    await refresh_stop_list(db, restaurant.id)
     return order
+
+
+async def credit_waiter(db: AsyncSession, request: ServiceRequest, login: Optional[str]) -> None:
+    """Заказ по QR без официанта достаётся сотруднику, который его принял: иначе продажи уйдут кассиру."""
+    if not login:
+        return
+    order = (await db.execute(select(SalesOrder).join(SalesOrderItem, SalesOrderItem.order_id == SalesOrder.id).where(
+        SalesOrderItem.service_request_id == request.id, SalesOrder.status == "OPEN",
+        SalesOrder.waiter.is_(None)))).scalars().first()
+    if order is not None and (await db.execute(select(StaffMember.id).where(
+            StaffMember.restaurant_id == request.restaurant_id, StaffMember.login == login,
+            StaffMember.is_active.is_(True)))).first():
+        order.waiter = login
+
+
+async def cancel_ticket(db: AsyncSession, request: ServiceRequest, reason: str, user: str) -> None:
+    """
+    Отменяет заказ вместе с его позициями в счёте. Если кухня уже начала готовить, продукты списываются в потери.
+    Вызывать под lock_operations.
+    """
+    order = (await db.execute(select(SalesOrder).join(SalesOrderItem, SalesOrderItem.order_id == SalesOrder.id).where(
+        SalesOrderItem.service_request_id == request.id, SalesOrderItem.status != "CANCELLED"))).scalars().first()
+    if order is not None:
+        if order.status != "OPEN":
+            raise HTTPException(status_code=409, detail="Счёт уже оплачен: оформите возврат в кассе")
+        for item in order.items:
+            if item.service_request_id == request.id and item.status != "CANCELLED":
+                await cancel_item(db, order, item, reason, user, item.status != "PENDING", refresh=False)
+        order.tip_amount = max(ZERO, money(order.tip_amount - Decimal(str(request.tip_amount or 0))))
+        recalculate(order)
+        if all(i.status == "CANCELLED" for i in order.items):
+            await cancel_order(db, order, reason, user, False)
+        await refresh_stop_list(db, order.restaurant_id)
+    set_request_status(request, "CANCELLED")
 
 
 def set_request_status(request: ServiceRequest, status: str) -> None:
@@ -232,8 +280,12 @@ def set_request_status(request: ServiceRequest, status: str) -> None:
         request.ready_at = None
 
 
-async def sync_kitchen_status(db: AsyncSession, request_id: int, status: str, line_index: Optional[int] = None) -> None:
-    """Переносит статус тикета KDS в позиции счёта и фиксирует время для аналитики кухни."""
+async def sync_kitchen_status(db: AsyncSession, request_id: int, status: str, line_index: Optional[int] = None,
+                              measured: bool = True) -> None:
+    """
+    Переносит статус тикета KDS в позиции счёта и фиксирует время для аналитики кухни.
+    measured=False — заказы закрывают разом в конце дня: время готовности неизвестно, и в отчёт оно не идёт.
+    """
     query = select(SalesOrderItem).where(
         SalesOrderItem.service_request_id == request_id, SalesOrderItem.status != "CANCELLED")
     if line_index is not None:
@@ -246,7 +298,7 @@ async def sync_kitchen_status(db: AsyncSession, request_id: int, status: str, li
         elif status == "READY":
             item.status, item.ready_at = "READY", item.ready_at or now
         elif status == "COMPLETED":
-            item.status, item.ready_at = "SERVED", item.ready_at or now
+            item.status, item.ready_at = "SERVED", item.ready_at or (now if measured else None)
         elif status == "PENDING":
             item.status, item.cooking_at, item.ready_at = "PENDING", None, None
 
@@ -267,6 +319,11 @@ async def move_order(db: AsyncSession, order: SalesOrder, table: str) -> SalesOr
     if target is None:
         order.table_number = table
         return order
+    # Скидка в деньгах остаётся прежней: общий процент считается от обоих счетов
+    subtotal, discount = target.subtotal + order.subtotal, target.discount_amount + order.discount_amount
+    if discount and subtotal:
+        target.discount_percent = (discount / subtotal * 100).quantize(Decimal("0.000001"))
+        target.discount_reason = "; ".join(dict.fromkeys(filter(None, (target.discount_reason, order.discount_reason))))[:160]
     for item in list(order.items):
         order.items.remove(item)
         target.items.append(item)
@@ -284,7 +341,7 @@ async def move_order(db: AsyncSession, order: SalesOrder, table: str) -> SalesOr
 
 
 async def cancel_item(db: AsyncSession, order: SalesOrder, item: SalesOrderItem, reason: str, user: str,
-                      write_off: bool) -> None:
+                      write_off: bool, refresh: bool = True) -> None:
     """Удаляет позицию из счёта. write_off=True — блюдо приготовлено, сырьё списывается в потери."""
     if order.status != "OPEN":
         raise HTTPException(status_code=409, detail="Счёт уже закрыт")
@@ -307,6 +364,8 @@ async def cancel_item(db: AsyncSession, order: SalesOrder, item: SalesOrderItem,
         flag_modified(request, "cart_items")
         if all(line.get("status") == "CANCELLED" for line in cart):
             request.status = "CANCELLED"
+    if refresh:
+        await refresh_stop_list(db, order.restaurant_id)
 
 
 async def cancel_order(db: AsyncSession, order: SalesOrder, reason: str, user: str, write_off: bool) -> None:
@@ -315,19 +374,22 @@ async def cancel_order(db: AsyncSession, order: SalesOrder, reason: str, user: s
         raise HTTPException(status_code=409, detail="Счёт уже закрыт")
     for item in order.items:
         if item.status != "CANCELLED":
-            await cancel_item(db, order, item, reason, user, write_off)
+            await cancel_item(db, order, item, reason, user, write_off, refresh=False)
     order.status, order.cancel_reason = "CANCELLED", reason
     order.closed_at, order.closed_by = datetime.utcnow(), user
     await mark_cancelled(db, order.id, reason)
+    await refresh_stop_list(db, order.restaurant_id)
 
 
 async def _add_transaction(db: AsyncSession, order: SalesOrder, method: PaymentMethod, shift: CashShift,
-                           kind: str, amount: Decimal, user: str) -> None:
+                           kind: str, amount: Decimal, user: str, note: str = "") -> None:
     if amount:
         category = await system_category(db, order.restaurant_id, kind)
         db.add(FinanceTransaction(
             restaurant_id=order.restaurant_id, account_id=method.account_id, category_id=category.id,
-            amount=amount, comment=f"Счёт №{order.id}, {'' if order.source in OFF_PREMISE else 'стол '}{order.table_number}", order_id=order.id,
+            amount=amount, comment=". ".join(filter(None, (
+                f"Счёт №{order.id}, {'' if order.source in OFF_PREMISE else 'стол '}{order.table_number}", note)))[:256],
+            order_id=order.id,
             shift_id=shift.id, created_by=user))
 
 
@@ -400,6 +462,12 @@ async def pay_order(db: AsyncSession, order: SalesOrder, payments: list[dict], u
     order.cost_total = money(cost_total)
     order.status, order.closed_at, order.closed_by, order.shift_id = "CLOSED", datetime.utcnow(), user, shift.id
     order.waiter = order.waiter or user
+    # Счёт оплачен — просьба «принесите счёт» выполнена
+    for call in (await db.execute(select(ServiceRequest).where(
+            ServiceRequest.restaurant_id == order.restaurant_id, ServiceRequest.table_number == order.table_number,
+            ServiceRequest.request_type.contains("bill"), ServiceRequest.status.in_(["PENDING", "ACKNOWLEDGED"])))).scalars().all():
+        set_request_status(call, "COMPLETED")
+        call.acknowledged_by = call.acknowledged_by or user
     await guests.settle(db, order, user)
     await db.flush()
     await refresh_stop_list(db, order.restaurant_id)
@@ -437,6 +505,85 @@ async def refund_order(db: AsyncSession, order: SalesOrder, reason: str, user: s
     await mark_cancelled(db, order.id, reason)
     await db.flush()
     await refresh_stop_list(db, order.restaurant_id)
+
+
+async def refund_items(db: AsyncSession, order: SalesOrder, quantities: dict[int, int], reason: str, user: str,
+                       restock: bool, method_id: Optional[int] = None) -> Decimal:
+    """
+    Возврат части счёта. Счёт остаётся оплаченным, но без возвращённых позиций: скидка, сбор и бонусы
+    пересчитываются, деньги идут тем способом, которым платили. Возвращает сумму к выдаче.
+    """
+    if order.status != "CLOSED":
+        raise HTTPException(status_code=409, detail="Вернуть можно только закрытый счёт")
+    active = {i.id: i for i in order.items if i.status != "CANCELLED"}
+    for item_id, count in quantities.items():
+        if item_id not in active or not 1 <= count <= active[item_id].quantity:
+            raise HTTPException(status_code=400, detail="Проверьте позиции и количество для возврата")
+    if all(quantities.get(i.id) == i.quantity for i in active.values()):
+        total = order.total
+        await refund_order(db, order, reason, user, restock)
+        return total
+    shift = await open_shift(db, order.restaurant_id)
+    if shift is None:
+        raise HTTPException(status_code=409, detail="Кассовая смена не открыта")
+
+    before_total, before_bonus = order.total, order.bonus_amount
+    before_paid = order.total - order.tip_amount - order.delivery_fee
+    book, need = await RecipeBook.load(db, order.restaurant_id), defaultdict(lambda: ZERO)
+    note = f"Возврат: {reason}"[:160]
+    for item_id, count in quantities.items():
+        item = active[item_id]
+        for ingredient_id, amount in book.dish_consumption(item.dish_id, count, item.options or []).items():
+            need[ingredient_id] += amount
+        if count == item.quantity:
+            item.status, item.cancel_reason, item.cancelled_by = "CANCELLED", note, user
+            continue
+        item.quantity -= count
+        order.items.append(SalesOrderItem(
+            dish_id=item.dish_id, category_id=item.category_id, category_name=item.category_name, name=item.name,
+            quantity=count, unit_price=item.unit_price, price_verified=item.price_verified, options=item.options,
+            comment=item.comment, station=item.station, cook_minutes=item.cook_minutes, unit_cost=item.unit_cost,
+            status="CANCELLED", cancel_reason=note, cancelled_by=user, created_at=item.created_at))
+    recalculate(order)
+
+    # Возвращаем не больше, чем списала сама продажа: техкарта с тех пор могла измениться
+    sold: dict[int, list[StockMovement]] = defaultdict(list)
+    for move in (await db.execute(select(StockMovement).where(
+            StockMovement.order_id == order.id, StockMovement.kind == "SALE").order_by(StockMovement.id))).scalars().all():
+        sold[move.ingredient_id].append(move)
+    ledger = Ledger(db, order.restaurant_id)
+    for ingredient_id in sorted(need):
+        moves = sold.get(ingredient_id)
+        amount = min(need[ingredient_id], -sum((m.quantity for m in moves), ZERO)) if moves else ZERO
+        if amount <= 0:
+            continue
+        first = moves[0]
+        order.cost_total -= await ledger.move(first.warehouse_id, ingredient_id, amount, "SALE", first.unit_cost,
+                                              order_id=order.id, moment=first.created_at)
+        if not restock:
+            await ledger.move(first.warehouse_id, ingredient_id, -amount, "WASTE", first.unit_cost, order_id=order.id)
+
+    refund = rest = before_total - order.total
+    paid: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    for payment in order.payments:
+        paid[payment.method_id] += payment.amount
+    if method_id is not None:
+        paid = {method_id: paid.get(method_id, ZERO)}
+    for source in sorted(paid, key=lambda m: -paid[m]):
+        part = min(rest, paid[source])
+        if part <= 0:
+            continue
+        rest -= part
+        method = await db.get(PaymentMethod, source)
+        order.payments.append(OrderPayment(shift_id=shift.id, method_id=method.id, method_name=method.name, amount=-part))
+        await _add_transaction(db, order, method, shift, "revenue", -part, user, note)
+    if rest > 0:
+        raise HTTPException(status_code=409, detail="Этим способом заплатили меньше, чем нужно вернуть")
+    await guests.revert_part(db, order, user, before_bonus - order.bonus_amount, before_paid,
+                             order.total - order.tip_amount - order.delivery_fee)
+    await db.flush()
+    await refresh_stop_list(db, order.restaurant_id)
+    return refund
 
 
 async def cash_drawer(db: AsyncSession, restaurant_id: int) -> FinanceAccount:

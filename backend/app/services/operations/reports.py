@@ -6,6 +6,7 @@
 import logging
 import re
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Optional
 
 from sqlalchemy import or_, select, update
@@ -277,8 +278,8 @@ async def shift_summary(db: AsyncSession, restaurant: Restaurant, shift: CashShi
     return "\n".join(lines)
 
 
-def refund_text(restaurant: Restaurant, order: SalesOrder, reason: str, user: str) -> str:
-    return (f"↩️ <b>Возврат {show(order.total, 'money', restaurant.currency or '')}</b>, {sanitize_tg(restaurant.name)}\n"
+def refund_text(restaurant: Restaurant, order: SalesOrder, amount: Decimal, reason: str, user: str) -> str:
+    return (f"↩️ <b>Возврат {show(amount, 'money', restaurant.currency or '')}</b>, {sanitize_tg(restaurant.name)}\n"
             f"Счёт №{order.id}, {sanitize_tg(order.table_number)}\nПричина: {sanitize_tg(reason)}\nОформил: {sanitize_tg(user)}")
 
 

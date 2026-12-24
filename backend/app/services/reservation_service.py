@@ -7,6 +7,11 @@ from sqlalchemy import select, text
 from app.models.reservation import TableReservation, DiningTable, TableZone
 from app.models.restaurant import Restaurant
 
+MAX_GUESTS = 500                # больше не вмещает ни один зал: это опечатка или спам
+MAX_ACTIVE_PER_PHONE = 3        # будущих броней на один номер через сайт
+MAX_DAYS_AHEAD = 366
+
+
 class ReservationService:
     @staticmethod
     def generate_booking_code() -> str:
@@ -38,6 +43,12 @@ class ReservationService:
         opened = -(-opened // 30) * 30
         last = 23 * 60 + 30 if closed <= opened else (closed - 30) // 30 * 30
         return f"{opened // 60:02d}:{opened % 60:02d}", f"{last // 60:02d}:{last % 60:02d}"
+
+    @classmethod
+    def is_open_at(cls, hours: Optional[str], start_time: str) -> bool:
+        """Можно ли прийти в это время: те же границы, что и в списке слотов."""
+        first, last = cls.booking_hours(hours)
+        return first <= start_time <= last
 
     @staticmethod
     def interval(start_time: str, end_time: str) -> tuple:

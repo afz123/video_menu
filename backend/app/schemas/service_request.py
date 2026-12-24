@@ -1,22 +1,29 @@
 from pydantic import BaseModel, Field, field_serializer
-from typing import Optional, List, Any, Dict
+from typing import Optional, List, Any, Dict, Literal
 from datetime import datetime
 
 class ServiceRequestCreate(BaseModel):
-    table_number: str
-    table_token: Optional[str] = None # HMAC-SHA256 signature from QR code
-    guest_session_id: Optional[str] = None
-    request_type: str # "call_waiter", "request_bill_cash", "request_bill_card", "order", "repeat_order"
-    guest_comment: Optional[str] = None
-    cart_items: Optional[List[Dict[str, Any]]] = []
-    nps_score: Optional[int] = None
+    # Длины совпадают с колонками таблицы: иначе PostgreSQL ответил бы гостю ошибкой 500
+    table_number: str = Field(min_length=1, max_length=32)
+    table_token: Optional[str] = Field(None, max_length=64) # HMAC-SHA256 signature from QR code
+    guest_session_id: Optional[str] = Field(None, max_length=64)
+    client_key: Optional[str] = Field(None, min_length=8, max_length=64) # один на отправку: повтор не создаёт второй заказ
+    request_type: str = Field(min_length=1, max_length=32) # "call_waiter", "request_bill_cash", "request_bill_card", "order", "repeat_order"
+    guest_comment: Optional[str] = Field(None, max_length=2000)
+    cart_items: Optional[List[Dict[str, Any]]] = Field([], max_length=100)
+    nps_score: Optional[int] = Field(None, ge=1, le=5)
     split_type: Optional[str] = None
-    tip_percent: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
-    tip_amount: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    tip_percent: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
+    tip_amount: Optional[float] = Field(None, ge=0, le=99999999, allow_inf_nan=False)
 
 class ServiceRequestStatusUpdate(BaseModel):
-    status: str # "COMPLETED", "CANCELLED", "PENDING", "ACKNOWLEDGED"
-    acknowledged_by: Optional[str] = None
+    status: Literal["PENDING", "ACKNOWLEDGED", "COOKING", "READY", "COMPLETED", "CANCELLED"]
+    acknowledged_by: Optional[str] = Field(None, max_length=64)
+
+class KitchenStatusUpdate(BaseModel):
+    """Статус с экрана кухни. Отмены здесь нет: её оформляют в кассе или диспетчере."""
+    status: Literal["PENDING", "COOKING", "READY", "COMPLETED"]
+    chef_name: Optional[str] = Field(None, max_length=64)
 
 class ServiceRequestResponse(BaseModel):
     id: int

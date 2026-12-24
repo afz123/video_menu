@@ -1,10 +1,11 @@
-from sqlalchemy import Column, Integer, String, Text, JSON, DateTime, ForeignKey, Float
+from sqlalchemy import Column, Integer, String, Text, JSON, DateTime, ForeignKey, Float, Index
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from app.models.base import Base
 
 class ServiceRequest(Base):
     __tablename__ = "service_requests"
+    __table_args__ = (Index("uq_service_request_client_key", "restaurant_id", "client_key", unique=True),)
 
     id = Column(Integer, primary_key=True, index=True)
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -14,6 +15,7 @@ class ServiceRequest(Base):
     # Anti-spoofing and session tracking
     guest_session_id = Column(String(64), nullable=True, index=True)
     table_signature = Column(String(64), nullable=True)
+    client_key = Column(String(64), nullable=True) # Ключ отправки: повторный запрос возвращает тот же заказ
     
     guest_comment = Column(Text, nullable=True)
     cart_items = Column(JSON, default=list) # Items specification with modifiers and courses

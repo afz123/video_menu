@@ -34,7 +34,8 @@ export const backofficeService = (slug) => {
     saveDeliveryRules: (data) => api.put(`${base}/delivery/rules`, data),
     // Касса
     floor: () => api.get(`${base}/pos/floor`),
-    orders: (status) => api.get(`${base}/pos/orders${status ? `?status=${status}` : ''}`),
+    orders: ({ search = '', from, to } = {}) => api.get(`${base}/pos/orders?search=${encodeURIComponent(search)}${from ? `&date_from=${from}` : ''}${to ? `&date_to=${to}` : ''}`),
+    assignTables: (tables, waiter) => api.put(`${base}/pos/tables/waiter`, { tables, waiter }),
     order: (id) => api.get(`${base}/pos/orders/${id}`),
     addItems: (data) => api.post(`${base}/pos/orders`, data),
     updateOrder: (id, data) => api.patch(`${base}/pos/orders/${id}`, data),
@@ -88,6 +89,7 @@ export const backofficeService = (slug) => {
     finance: (from, to) => api.get(`${base}/finance/overview?${period(from, to)}`),
     transactions: (from, to) => api.get(`${base}/finance/transactions?${period(from, to)}`),
     addTransaction: (data) => api.post(`${base}/finance/transactions`, data),
+    reverseTransaction: (id, reason) => api.post(`${base}/finance/transactions/${id}/reverse`, { reason }),
     paySupplier: (data) => api.post(`${base}/finance/supplier-payments`, data),
     transfer: (data) => api.post(`${base}/finance/transfers`, data),
     createAccount: (data) => api.post(`${base}/finance/accounts`, data),

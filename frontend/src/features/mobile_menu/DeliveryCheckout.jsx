@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { menuService } from '../../services/menuService';
-import { deliveryStatusText, deliveryTotals, missingField, TEXT } from './deliveryCheckout';
+import { createSendKey } from '../../services/sendKey';
+import { deliveryOptions, deliveryStatusText, deliveryTotals, missingField, TEXT } from './deliveryCheckout';
 
 const STATUS_POLL_MS = 10000;
 const tokenKey = (slug) => `guest_delivery_${slug}`;
@@ -49,6 +50,8 @@ export const DeliveryCheckout = ({ slug, kind, config, cartItems, currency, onSe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const totals = deliveryTotals(cartItems, config, kind);
+  const sendKey = useRef(null);
+  if (!sendKey.current) sendKey.current = createSendKey();
   const field = (key, props = {}) => (
     <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px', color: 'var(--text-muted)' }}>
       {t(TEXT[key])}
@@ -66,11 +69,13 @@ export const DeliveryCheckout = ({ slug, kind, config, cartItems, currency, onSe
     setBusy(true);
     setError(null);
     try {
-      const order = await menuService.createDeliveryOrder(slug, {
+      const data = {
         kind, guest_name: form.guest_name.trim(), guest_phone: form.guest_phone.trim(),
         address: kind === 'DELIVERY' ? form.address.trim() : null, comment: form.comment.trim() || null, due_time: form.due_time || null,
-        items: cartItems.map((i) => ({ dish_id: i.dish.id, quantity: i.quantity || 1, options: (i.chosenOptions || []).map((o) => t(o.name)), comment: i.comment || null }))
-      });
+        items: cartItems.map((i) => ({ dish_id: i.dish.id, quantity: i.quantity || 1, options: deliveryOptions(i.chosenOptions), comment: i.comment || null }))
+      };
+      const order = await menuService.createDeliveryOrder(slug, { ...data, client_key: sendKey.current.of(data) });
+      sendKey.current.reset();
       onSent(order);
     } catch (e) {
       setError(e.message);

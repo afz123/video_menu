@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { useLanguage } from '../../context/LanguageContext';
 import { useUI } from '../../context/UIConfigContext';
 import { useModules, MODULES } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
+import { createSendKey } from '../../services/sendKey';
 import { OrderStatusTracker } from './OrderStatusTracker';
 import { X, Trash2, Plus, Minus, Send, CheckCircle2, QrCode, Sparkles, RefreshCw, Users, Heart } from 'lucide-react';
 import { DeliveryCheckout, DeliveryStatus, DeliverySwitch, useDelivery } from './DeliveryCheckout';
@@ -86,6 +87,9 @@ export const CartDrawer = ({
     }
   };
 
+  const sendKey = useRef(null);
+  if (!sendKey.current) sendKey.current = createSendKey();
+
   const handleSendOrder = async () => {
     if (!table.trim()) {
       alert('Пожалуйста, укажите номер вашего стола (например: 12)');
@@ -104,7 +108,7 @@ export const CartDrawer = ({
         ? `. Разделить счёт на ${splitCount} чел.`
         : '';
 
-      await menuService.createServiceRequest(restaurantSlug, {
+      const order = {
         table_number: table.trim(),
         table_token: tableSignature || undefined,
         guest_session_id: guestSessionId || undefined,
@@ -123,7 +127,9 @@ export const CartDrawer = ({
           chosen_options: item.chosenOptions || [],
           comment: item.comment || ''
         }))
-      });
+      };
+      await menuService.createServiceRequest(restaurantSlug, { ...order, client_key: sendKey.current.of(order) });
+      sendKey.current.reset();
 
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('guest_ordered_' + (restaurantSlug || 'menu'), 'true');

@@ -7,15 +7,17 @@ from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.licensing import ModuleAccess, module_enabled
 from app.models.dish import Dish
 from app.models.operations import (
     BackofficeSettings, CashShift, FinanceAccount, FinanceCategory, FinanceTransaction, Ingredient,
-    OrderPayment, PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderItem, StockBalance,
+    OrderPayment, PayrollEntry, PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderItem, StockBalance,
     StockDocument, StockDocumentLine, StockMovement, Supplier, SupplierPrice,
 )
 from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
 from app.services.operations.common import ZERO, business_date, get_settings, iso, local_hour, money, period_bounds, qty
+from app.services.operations import team
 from app.services.operations.orders import localized
 from app.services.operations.stock import RecipeBook, current_costs, default_warehouse, load_balances, recipe_cost
 
@@ -223,21 +225,44 @@ async def purchase_plan(db: AsyncSession, rid: int, cfg: BackofficeSettings) -> 
     return sorted(out, key=lambda r: (r["days_left"] is None, r["days_left"] or 0))
 
 
+async def accrued_payroll(db: AsyncSession, rid: int, start: datetime, end: datetime) -> Optional[Decimal]:
+    """Сколько зарплаты сотрудники заработали за период. None — модуль «Персонал» выключен или сотрудников нет."""
+    restaurant = await db.get(Restaurant, rid)
+    if restaurant is None or not module_enabled(restaurant, ModuleAccess.STAFF):
+        return None
+    cfg = await get_settings(db, rid)
+    first = business_date(cfg, start)
+    # Оклад за дни, которые ещё не наступили, не заработан
+    last = min(business_date(cfg, end - timedelta(seconds=1)), business_date(cfg, datetime.utcnow()))
+    if last < first:
+        return ZERO
+    rows = await team.payroll(db, rid, cfg, first, last)
+    return sum((r["accrued"] for r in rows), ZERO) if rows else None
+
+
 async def profit_and_loss(db: AsyncSession, rid: int, start: datetime, end: datetime) -> dict:
-    """Управленческий P&L: себестоимость по списанию сырья, прочие расходы — по дате операции."""
+    """
+    Управленческий P&L: себестоимость по списанию сырья, зарплата по начислению, прочие расходы — по дате операции.
+    Выплаты из раздела «Персонал» в расход не идут: они гасят уже начисленное.
+    """
     orders = await _closed_orders(db, rid, start, end)
     moves = await _movement_sums(db, rid, start, end)
     revenue = sum((revenue_of(o) for o in orders), ZERO)
     cogs = -moves.get("SALE", ZERO)
     losses = -(moves.get("WRITEOFF", ZERO) + moves.get("WASTE", ZERO) + moves.get("INVENTORY", ZERO))
+    labour = await accrued_payroll(db, rid, start, end)
+    paid_out = [] if labour is None else [FinanceTransaction.id.notin_(select(PayrollEntry.transaction_id).where(
+        PayrollEntry.restaurant_id == rid, PayrollEntry.kind == "PAYMENT", PayrollEntry.transaction_id.isnot(None)))]
     rows = (await db.execute(
         select(FinanceCategory.kind, FinanceCategory.name, func.sum(FinanceTransaction.amount))
         .join(FinanceTransaction, FinanceTransaction.category_id == FinanceCategory.id)
         .where(FinanceTransaction.restaurant_id == rid, FinanceTransaction.occurred_at >= start,
                FinanceTransaction.occurred_at < end,
-               FinanceCategory.kind.in_(["opex", "payroll", "tax", "other_income", "cash_diff"]))
+               FinanceCategory.kind.in_(["opex", "payroll", "tax", "other_income", "cash_diff"]), *paid_out)
         .group_by(FinanceCategory.kind, FinanceCategory.name).order_by(FinanceCategory.kind, FinanceCategory.name))).all()
-    lines = [{"kind": k, "name": n, "amount": money(a)} for k, n, a in rows]
+    lines = [{"kind": k, "name": n, "amount": money(a)} for k, n, a in rows if money(a)]
+    if labour:
+        lines.insert(0, {"kind": "payroll", "name": "Зарплата, начислено", "amount": -money(labour)})
     gross = revenue - cogs - losses
     net = gross + sum((line["amount"] for line in lines), ZERO)
     return {"revenue": revenue, "cogs": cogs, "losses": losses, "gross_profit": gross, "lines": lines,

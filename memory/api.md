@@ -2,7 +2,7 @@
 
 Файл собирает `scripts/memory_sync.py`. Руками не править.
 
-Всего адресов: 155. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
+Всего адресов: 157. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
 
 ## Authentication
 
@@ -46,6 +46,7 @@
 | GET | `/api/v1/backoffice/{slug}/finance/overview` | `overview` | finance | manage_finance |
 | GET | `/api/v1/backoffice/{slug}/finance/transactions` | `list_transactions` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/transactions` | `create_transaction` | finance | manage_finance |
+| POST | `/api/v1/backoffice/{slug}/finance/transactions/{transaction_id}/reverse` | Исправляет ошибочную операцию встречной, той же датой: журнал не переписывается, а отчёт периода становится верным. | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/supplier-payments` | `pay_supplier` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/transfers` | `transfer` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/accounts` | `create_account` | finance | manage_finance |
@@ -103,17 +104,18 @@
 | Метод | Адрес | Что делает | Модуль | Право |
 |---|---|---|---|---|
 | GET | `/api/v1/backoffice/{slug}/pos/floor` | Карта зала: свободен, занят, скоро бронь. | pos | operate_pos |
-| GET | `/api/v1/backoffice/{slug}/pos/orders` | `list_orders` | pos | operate_pos |
+| GET | `/api/v1/backoffice/{slug}/pos/orders` | История счетов. search — номер счёта, стол или официант. | pos | operate_pos |
 | GET | `/api/v1/backoffice/{slug}/pos/orders/{order_id}` | `get_order` | pos | operate_pos |
 | POST | `/api/v1/backoffice/{slug}/pos/orders` | Официант принимает заказ: позиции попадают в счёт стола и тикетом на экран кухни. | pos | operate_pos |
-| PATCH | `/api/v1/backoffice/{slug}/pos/orders/{order_id}` | `update_order` | pos | operate_pos |
+| PATCH | `/api/v1/backoffice/{slug}/pos/orders/{order_id}` | `update_order` | pos | cancel_orders |
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/pay` | `pay` | pos | operate_pos |
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/discount` | `discount` | pos | cancel_orders |
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/guest` | Привязывает к счёту гостя по телефону. Нового гостя заводит сама. | loyalty | operate_pos |
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/bonus` | `spend_bonus` | loyalty | operate_pos |
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/items/{item_id}/cancel` | `cancel_item` | pos | cancel_orders |
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/cancel` | `cancel_order` | pos | cancel_orders |
-| POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/refund` | `refund` | pos | cancel_orders |
+| POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/refund` | Возврат всего счёта или отдельных позиций. | pos | cancel_orders |
+| PUT | `/api/v1/backoffice/{slug}/pos/tables/waiter` | Закрепляет столы за официантом: заказы по QR сразу идут ему. Свои столы официант берёт сам, чужие меняет менеджер. | pos | cancel_orders |
 | GET | `/api/v1/backoffice/{slug}/pos/shifts` | `list_shifts` | pos | operate_pos |
 | POST | `/api/v1/backoffice/{slug}/pos/shifts/open` | `open_shift` | pos | operate_pos |
 | POST | `/api/v1/backoffice/{slug}/pos/shifts/close` | `close_shift` | pos | operate_pos |

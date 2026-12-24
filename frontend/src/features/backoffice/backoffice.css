@@ -50,6 +50,7 @@
 .bo-table-card.busy { border-color: var(--accent-gold); background: rgba(212, 175, 55, .1); }
 .bo-table-card.selected { box-shadow: 0 0 0 2px var(--accent-gold); }
 .bo-table-card span { color: var(--text-muted); }
+.bo-table-card .bo-tag { align-self: flex-start; color: #fcd34d; }
 
 .bo-pos { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
 .bo-dishes { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 380px; overflow-y: auto; }

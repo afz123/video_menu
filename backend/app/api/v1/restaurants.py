@@ -34,6 +34,7 @@ from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, Restauran
 from sqlalchemy import text
 from app.services.telegram_service import TelegramService, is_table
 from app.schemas.service_request import (
+    KitchenStatusUpdate,
     ServiceRequestCreate,
     ServiceRequestResponse,
     ServiceRequestStatusUpdate
@@ -519,9 +520,15 @@ async def create_service_request(
 
     is_order = data.request_type in ("order", "repeat_order") and bool(data.cart_items)
     use_pos = is_order and order_service.module_enabled(restaurant, ModuleAccess.POS)
-    if use_pos:
+    if use_pos or data.client_key:
         # Общий порядок блокировок «учёт, затем блюда» — такой же, как при оплате счёта
         await lock_operations(db, restaurant.id)
+    if data.client_key:
+        # Двойное нажатие или повтор после обрыва связи: гость получает уже принятый заказ
+        sent = (await db.execute(select(ServiceRequest).where(
+            ServiceRequest.restaurant_id == restaurant.id, ServiceRequest.client_key == data.client_key))).scalar_one_or_none()
+        if sent:
+            return sent
 
     # Stop-list validation with row-level locking (P0: 1.2 Race Condition fix)
     if data.request_type in ("order", "repeat_order") and data.cart_items:
@@ -567,6 +574,8 @@ async def create_service_request(
         tip_amt = subtotal * (tip_pct / 100.0)
     elif has_finance and tip_amt > 0 and not tip_pct and subtotal > 0:
         tip_pct = round((tip_amt / subtotal) * 100.0, 1)
+    if tip_amt and tip_amt > subtotal * float(order_service.MAX_GUEST_TIP_PERCENT) / 100 + 0.01:
+        raise HTTPException(status_code=400, detail="Чаевые больше суммы заказа. Проверьте сумму.")
         
     grand_total = subtotal + svc_charge + tip_amt
 
@@ -576,6 +585,7 @@ async def create_service_request(
         request_type=data.request_type,
         guest_session_id=data.guest_session_id,
         table_signature=data.table_token,
+        client_key=data.client_key,
         guest_comment=data.guest_comment,
         cart_items=cart_items,
         subtotal_amount=round(subtotal, 2),
@@ -694,6 +704,25 @@ async def list_service_requests(
     result = await db.execute(query)
     return result.scalars().all()
 
+async def change_request_status(db: AsyncSession, req: ServiceRequest, new_status: str, admin) -> None:
+    """Единые правила смены статуса: отмена заказа убирает его из счёта, отменённый заказ не оживает."""
+    is_order = req.request_type in ("order", "repeat_order")
+    if is_order:
+        # Порядок «блокировка, затем чтение»: в это же время счёт могут оплачивать
+        await lock_operations(db, req.restaurant_id)
+        await db.refresh(req)
+        if req.status == "CANCELLED" and new_status != "CANCELLED":
+            raise HTTPException(status_code=409, detail="Заказ отменён. Оформите новый.")
+        if new_status == "CANCELLED" and req.status != "CANCELLED":
+            restaurant = await db.get(Restaurant, req.restaurant_id)
+            if order_service.module_enabled(restaurant, ModuleAccess.POS):
+                check_permission(admin, "cancel_orders")
+            await order_service.cancel_ticket(db, req, "Отменён в списке вызовов", (admin.username or admin.role)[:64])
+            return
+    order_service.set_request_status(req, new_status)
+    await order_service.sync_kitchen_status(db, req.id, new_status)
+
+
 @router.patch("/{slug}/service-requests/{req_id}/status", response_model=ServiceRequestResponse)
 async def update_service_request_status(
     slug: str,
@@ -709,10 +738,12 @@ async def update_service_request_status(
     check_restaurant_access(current_admin, req.restaurant_id)
     check_permission(current_admin, "resolve_requests")
 
-    order_service.set_request_status(req, data.status)
+    await change_request_status(db, req, data.status, current_admin)
+    login = getattr(current_admin, "username", None)
     if data.acknowledged_by or not req.acknowledged_by:
-        req.acknowledged_by = data.acknowledged_by or getattr(current_admin, "username", None)
-    await order_service.sync_kitchen_status(db, req.id, data.status)
+        req.acknowledged_by = data.acknowledged_by or login
+    if data.status in ("ACKNOWLEDGED", "COMPLETED"):
+        await order_service.credit_waiter(db, req, login)
     await db.commit()
     await db.refresh(req)
     return req
@@ -743,7 +774,7 @@ async def close_service_shift(
     count = len(items)
     for item in items:
         item.status = "COMPLETED"  # время реакции не ставим: оно исказило бы отчёт о скорости
-        await order_service.sync_kitchen_status(db, item.id, "COMPLETED")
+        await order_service.sync_kitchen_status(db, item.id, "COMPLETED", measured=False)
     
     await db.commit()
     return {"message": f"Смена успешно закрыта. Завершено запросов: {count}", "updated_count": count}
@@ -903,7 +934,7 @@ async def kitchen_recipe(dish_id: int, restaurant: Restaurant = Depends(kitchen_
 async def update_kds_order_status(
     slug: str,
     req_id: int,
-    payload: dict,
+    payload: KitchenStatusUpdate,
     background_tasks: BackgroundTasks,
     current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
@@ -923,14 +954,10 @@ async def update_kds_order_status(
     if not req or req.restaurant_id != restaurant.id:
         raise HTTPException(status_code=404, detail="Заказ не найден")
 
-    new_status = payload.get("status")
-    if not new_status:
-        raise HTTPException(status_code=400, detail="status обязателен")
-
-    order_service.set_request_status(req, new_status)
-    await order_service.sync_kitchen_status(db, req.id, new_status)
-    if payload.get("chef_name"):
-        req.acknowledged_by = payload["chef_name"]
+    new_status = payload.status
+    await change_request_status(db, req, new_status, current_admin)
+    if payload.chef_name:
+        req.acknowledged_by = payload.chef_name
 
     await db.commit()
     await db.refresh(req)
@@ -973,7 +1000,7 @@ async def update_kds_item_status(
     slug: str,
     req_id: int,
     item_idx: int,
-    payload: dict,
+    payload: KitchenStatusUpdate,
     background_tasks: BackgroundTasks,
     current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
@@ -996,7 +1023,9 @@ async def update_kds_item_status(
     if item_idx < 0 or item_idx >= len(items):
         raise HTTPException(status_code=400, detail="Неверный индекс позиции")
 
-    new_item_status = payload.get("status", "READY")
+    new_item_status = payload.status
+    if req.status == "CANCELLED" or items[item_idx].get("status") == "CANCELLED":
+        raise HTTPException(status_code=409, detail="Блюдо отменено")
     items[item_idx] = {**items[item_idx], "status": new_item_status}
     req.cart_items = items
     flag_modified(req, "cart_items")

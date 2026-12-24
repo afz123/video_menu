@@ -320,7 +320,8 @@ class SalesOrder(Base):
     guests_count = Column(Integer, nullable=False, default=1)
     currency = Column(String(8), nullable=False)
     subtotal = Column(MONEY, nullable=False, default=0)
-    discount_percent = Column(Numeric(5, 2), nullable=False, default=0)
+    # Шесть знаков нужны объединённым счетам: общая скидка должна сойтись до копейки
+    discount_percent = Column(Numeric(9, 6), nullable=False, default=0)
     discount_amount = Column(MONEY, nullable=False, default=0)
     discount_reason = Column(String(160), nullable=True)
     service_percent = Column(Numeric(5, 2), nullable=False, default=0)
@@ -440,6 +441,7 @@ class FinanceTransaction(Base):
     order_id = Column(Integer, ForeignKey("sales_orders.id"), nullable=True, index=True)
     shift_id = Column(Integer, ForeignKey("cash_shifts.id"), nullable=True, index=True)
     transfer_key = Column(String(32), nullable=True, index=True)
+    reverses_id = Column(Integer, nullable=True, index=True)       # какую ошибочную операцию исправляет эта
     created_by = Column(String(64), nullable=True)
 
     account = relationship("FinanceAccount", lazy="joined")
@@ -506,6 +508,7 @@ class DeliveryOrder(Base):
     status = Column(String(12), nullable=False, default="NEW", index=True)
     source = Column(String(8), nullable=False, default="ONLINE")   # ONLINE, STAFF
     public_token = Column(String(48), nullable=False, unique=True)
+    client_key = Column(String(64), nullable=True)                 # ключ отправки: повтор того же заказа не создаёт второй
     guest_name = Column(String(128), nullable=False)
     guest_phone = Column(String(32), nullable=False)
     address = Column(String(256), nullable=True)
