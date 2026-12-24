@@ -33,6 +33,12 @@ async def setup_test_db(event_loop):
     await seed_database()
     yield
 
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    from app.core import rate_limit
+    rate_limit.reset()
+
+
 @pytest_asyncio.fixture
 async def client():
     """Provides async HTTP client connected to FastAPI app."""

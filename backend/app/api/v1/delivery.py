@@ -1,10 +1,11 @@
 """Доставка и самовывоз для гостя: условия, заказ и его статус."""
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.backoffice.delivery import DeliveryIn
 from app.core.database import get_db
+from app.core.rate_limit import limit_bookings
 from app.core.licensing import ModuleAccess, require_module
 from app.models.operations import DeliveryOrder, SalesOrder
 from app.models.restaurant import Restaurant
@@ -37,8 +38,9 @@ async def config(slug: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/{slug}/orders")
-async def create(slug: str, data: DeliveryIn, background: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+async def create(slug: str, data: DeliveryIn, request: Request, background: BackgroundTasks, db: AsyncSession = Depends(get_db)):
     restaurant = await open_restaurant(slug, db)
+    limit_bookings(request)
     row = await svc.create(db, restaurant, data.model_dump(), "ONLINE")
     await db.commit()
     if restaurant.telegram_enabled and restaurant.telegram_bot_token and restaurant.telegram_chat_id:

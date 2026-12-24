@@ -2,7 +2,7 @@
 
 Файл собирает `scripts/memory_sync.py`. Руками не править.
 
-Всего адресов: 157. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
+Всего адресов: 158. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
 
 ## Authentication
 
@@ -28,6 +28,12 @@
 | GET | `/api/v1/backoffice/{slug}/analytics/dashboard` | `get_dashboard` | analytics | view_analytics |
 | GET | `/api/v1/backoffice/{slug}/analytics/settings` | `get_settings` | analytics | view_analytics |
 | PUT | `/api/v1/backoffice/{slug}/analytics/settings` | `save_settings` | analytics | manage_settings |
+
+## Back Office: Audit
+
+| Метод | Адрес | Что делает | Модуль | Право |
+|---|---|---|---|---|
+| GET | `/api/v1/backoffice/{slug}/audit` | `journal` | menu | manage_settings |
 
 ## Back-office: доставка
 
@@ -117,9 +123,9 @@
 | POST | `/api/v1/backoffice/{slug}/pos/orders/{order_id}/refund` | Возврат всего счёта или отдельных позиций. | pos | cancel_orders |
 | PUT | `/api/v1/backoffice/{slug}/pos/tables/waiter` | Закрепляет столы за официантом: заказы по QR сразу идут ему. Свои столы официант берёт сам, чужие меняет менеджер. | pos | cancel_orders |
 | GET | `/api/v1/backoffice/{slug}/pos/shifts` | `list_shifts` | pos | operate_pos |
-| POST | `/api/v1/backoffice/{slug}/pos/shifts/open` | `open_shift` | pos | operate_pos |
-| POST | `/api/v1/backoffice/{slug}/pos/shifts/close` | `close_shift` | pos | operate_pos |
-| POST | `/api/v1/backoffice/{slug}/pos/shifts/cash-move` | Внесение и изъятие наличных в течение смены. | pos | operate_pos |
+| POST | `/api/v1/backoffice/{slug}/pos/shifts/open` | `open_shift` | pos | manage_shift |
+| POST | `/api/v1/backoffice/{slug}/pos/shifts/close` | `close_shift` | pos | manage_shift |
+| POST | `/api/v1/backoffice/{slug}/pos/shifts/cash-move` | Внесение и изъятие наличных в течение смены. | pos | manage_shift |
 | GET | `/api/v1/backoffice/{slug}/pos/cash-categories` | `cash_categories` | pos | operate_pos |
 
 ## Back-office: отчёты в Telegram
@@ -224,7 +230,7 @@
 
 | Метод | Адрес | Что делает | Модуль | Право |
 |---|---|---|---|---|
-| GET | `/api/v1/restaurants` | `list_restaurants` |  |  |
+| GET | `/api/v1/restaurants` | Владелец сети видит все заведения, сотрудник — только своё. |  | вход сотрудника |
 | POST | `/api/v1/restaurants` | `create_restaurant` |  | вход сотрудника |
 | GET | `/api/v1/restaurants/{slug}` | `get_restaurant` |  |  |
 | PUT | `/api/v1/restaurants/{slug}` | `update_restaurant` |  | manage_settings |
@@ -237,10 +243,10 @@
 | POST | `/api/v1/restaurants/{slug}/service-requests` | `create_service_request` | ordering, service_dispatch |  |
 | POST | `/api/v1/restaurants/{slug}/usage` | Счётчик открытий меню и касаний киоска для обзора. Кто открыл — не сохраняется. | kiosk |  |
 | GET | `/api/v1/restaurants/{slug}/guest-orders` | Статусы заказов этого гостя за последние сутки. Доступ — по случайному ключу его сессии. | ordering |  |
-| GET | `/api/v1/restaurants/{slug}/service-requests` | `list_service_requests` |  | вход сотрудника |
+| GET | `/api/v1/restaurants/{slug}/service-requests` | Незавершённые все, завершённые — последние. Список опрашивается каждые секунды и не должен расти годами. |  | вход сотрудника |
 | PATCH | `/api/v1/restaurants/{slug}/service-requests/{req_id}/status` | `update_service_request_status` |  | resolve_requests |
 | POST | `/api/v1/restaurants/{slug}/service-requests/close-shift` | Закрыть смену: переводит все активные заказы и вызовы в статус COMPLETED. |  | resolve_requests |
-| DELETE | `/api/v1/restaurants/{slug}/service-requests/clear-all` | Очистка заказов и вызовов.  |  | manage_settings |
+| DELETE | `/api/v1/restaurants/{slug}/service-requests/clear-all` | Убирает вызовы и заказы из списка. Записи остаются в отчётах: по ним считают скорость обслуживания и оценки гостей. |  | manage_settings |
 | GET | `/api/v1/restaurants/{slug}/kds/orders` | Tablet endpoint for Kitchen Display System (KDS), restaurant staff only. |  | вход сотрудника |
 | GET | `/api/v1/restaurants/{slug}/kds/board` | Сводка для поваров: заготовки, сроки годности, нехватка, поставки, стоп-лист. Цен в ней нет. |  | вход сотрудника |
 | GET | `/api/v1/restaurants/{slug}/kds/recipes/{dish_id}` | Техкарта для повара: состав и технология без себестоимости. | inventory | вход сотрудника |

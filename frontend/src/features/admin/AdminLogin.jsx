@@ -38,6 +38,7 @@ export const AdminLogin = ({
         sessionStorage.setItem('admin_session_token', res.token);
         sessionStorage.setItem('admin_session_role', res.role || 'manager');
         sessionStorage.setItem('admin_session_slug', res.restaurant_slug || '');
+        sessionStorage.setItem('admin_session_notice', res.notice || '');
         if (res.permissions) {
           sessionStorage.setItem('admin_session_permissions', JSON.stringify(res.permissions));
         }

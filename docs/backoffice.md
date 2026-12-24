@@ -88,3 +88,13 @@
 
 - iiko: <https://ru.iiko.help/articles/iikooffice-9-2/topic-1001>, <https://ru.iiko.help/smart/project-iikofront/iikosouschef>, <https://iiko.ru/>
 - r_keeper: <https://docs.rkeeper.ru/>, <https://rkeeper.ru/>
+
+## Обслуживание сервера
+
+- **Копии базы** делает контейнер `backup` раз в сутки в папку `backups` рядом с `docker-compose.yml` и хранит 14 дней.
+  Срок меняет `BACKUP_KEEP_DAYS` в `.env`. Копия сразу: `docker compose exec backup sh /backup.sh once`.
+- Папка `backups` лежит на том же диске. Забирайте копии на другой компьютер: поломка диска унесёт и базу, и копии.
+- **Восстановление:** `bash restore.sh` покажет копии, `bash restore.sh backups/имя.dump` восстановит. Нынешние данные
+  перед этим сохраняются отдельной копией. Видео блюд в копию базы не входят, они в томе `video_menu_storage_data`.
+- **Пароль базы** меняет `bash set_db_password.sh`, пароль владельца платформы — `bash set_superadmin_password.sh`.
+- **Состояние:** `/api/health` отвечает `200`, если сервер и база работают, и `503`, если базы нет.

@@ -606,3 +606,18 @@ class ReportSettings(Base):
     active_alerts = Column(JSON, nullable=False, default=list)     # уже отправленные и ещё не решённые
     last_sent_at = Column(DateTime, nullable=True)
     last_error = Column(String(256), nullable=True)
+
+
+class AuditLog(Base):
+    """Кто и что изменил: скидки, отмены, цены, права. Только добавляется."""
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_restaurant_at", "restaurant_id", "at"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    user = Column(String(64), nullable=False, default="")
+    action = Column(String(24), nullable=False)
+    text = Column(String(500), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=True)
+    reason = Column(String(255), nullable=True)

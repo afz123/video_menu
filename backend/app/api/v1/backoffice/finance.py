@@ -12,7 +12,7 @@ from app.api.v1.backoffice.deps import Context, access, add_transaction
 from app.core.licensing import ModuleAccess
 from app.models.operations import FinanceAccount, FinanceCategory, FinanceTransaction, PaymentMethod, PayrollEntry, Supplier
 from app.models.operations import CashShift
-from app.services.operations import analytics
+from app.services.operations import analytics, audit
 from app.services.operations.common import (
     ZERO, business_date, iso, lock_operations, money, owned, period_bounds, system_category, zone,
 )
@@ -155,6 +155,7 @@ async def reverse_transaction(transaction_id: int, data: Reversal, ctx: Context 
             occurred_at=leg.occurred_at, comment=f"Исправление операции №{leg.id}: {data.reason}"[:256],
             supplier_id=leg.supplier_id, shift_id=leg.shift_id, transfer_key=leg.transfer_key, reverses_id=leg.id,
             created_by=ctx.user))
+    audit.record(ctx.db, ctx.rid, ctx.user, "finance", f"Исправил операцию {row.id}, {row.category.name}", row.amount, data.reason)
     await ctx.db.commit()
     return {"reversed": [leg.id for leg in legs]}
 

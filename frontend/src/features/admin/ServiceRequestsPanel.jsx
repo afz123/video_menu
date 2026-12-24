@@ -37,7 +37,7 @@ export const ServiceRequestsPanel = ({ requests, currency, canClear, onRefresh, 
         <>
           <Button variant="outline" icon={RefreshCw} onClick={onRefresh}>Обновить</Button>
           {active > 0 && <Button variant="outline" icon={CheckCheck} onClick={onResolveAll}>Завершить все</Button>}
-          {canClear && <Button variant="danger" icon={Trash2} onClick={onClear}>Удалить историю</Button>}
+          {canClear && <Button variant="danger" icon={Trash2} onClick={onClear}>Очистить список</Button>}
         </>
       )}>
         Вызовы, просьбы и заказы со столов. Список обновляется сам

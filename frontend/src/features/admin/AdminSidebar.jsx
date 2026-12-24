@@ -1,11 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { ChefHat, LogOut, Plus, Sliders, Smartphone, Tv } from 'lucide-react';
+import { ChefHat, KeyRound, LogOut, Plus, Sliders, Smartphone, Tv } from 'lucide-react';
 
 const icon = { size: 18, strokeWidth: 1.5, 'aria-hidden': true };
 
 export const AdminSidebar = ({
   groups, activeTab, onOpenTab, restaurant, restaurants, slug, onSelectSlug, onAddBranch,
-  showKiosk, showKds, showRescue, onLogout, isOpen, onClose
+  showKiosk, showKds, showRescue, onLogout, onPassword, isOpen, onClose
 }) => {
   const navRef = useRef(null);
 
@@ -74,6 +74,7 @@ export const AdminSidebar = ({
               <Sliders {...icon} /><span>Конструктор (SOS)</span>
             </button>
           )}
+          {onPassword && <button type="button" className="ad-link" onClick={onPassword}><KeyRound {...icon} /><span>Сменить пароль</span></button>}
           <button type="button" className="ad-link" onClick={onLogout}><LogOut {...icon} /><span>Выйти</span></button>
         </div>
       </aside>

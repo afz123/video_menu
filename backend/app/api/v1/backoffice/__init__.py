@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.backoffice.analytics import router as analytics_router
+from app.api.v1.backoffice.audit import router as audit_router
 from app.api.v1.backoffice.delivery import router as delivery_router
 from app.api.v1.backoffice.finance import router as finance_router
 from app.api.v1.backoffice.guests import router as guests_router
@@ -23,3 +24,4 @@ router.include_router(suppliers_router)
 router.include_router(reports_router)
 router.include_router(guests_router)
 router.include_router(delivery_router)
+router.include_router(audit_router)

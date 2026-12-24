@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Body, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, Body, BackgroundTasks, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from sqlalchemy.orm import selectinload
@@ -12,12 +12,13 @@ logger = logging.getLogger("video_menu.restaurants")
 
 from app.core.config import settings, DEFAULT_UI_CONFIG
 from sqlalchemy.orm.attributes import flag_modified
+from app.core import rate_limit
 from app.core.database import get_db
 from app.core.security import (
     get_current_admin,
     check_permission,
     check_restaurant_access,
-    hash_password,
+    check_new_password,
     hash_password_async,
     generate_table_signature,
     verify_table_signature
@@ -29,6 +30,7 @@ from app.models.dish import Dish
 from app.models.media import MediaAsset
 from app.models.service_request import ServiceRequest
 from app.models.admin_user import AdminUser
+from app.models.reservation import DiningTable
 from app.models.operations import BackofficeSettings, DishProduction, Ingredient, RecipeLine, UsageCounter
 from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse, TelegramSettingsResponse
 from sqlalchemy import text
@@ -43,7 +45,8 @@ from app.core.licensing import require_module, module_enabled, ModuleAccess, DEF
 from app.services.operations import kitchen, orders as order_service
 from app.services.operations.common import business_date, get_settings, iso, lock_operations, restaurant_now
 
-from app.api.v1.auth import find_restaurant_manager
+from app.api.v1.auth import set_manager_password
+from app.services.operations import audit
 
 router = APIRouter(prefix="/restaurants", tags=["Restaurants"])
 
@@ -91,9 +94,12 @@ async def find_restaurant_by_slug(slug: str, db: AsyncSession, options=None) -> 
     return None
 
 @router.get("", response_model=List[RestaurantResponse])
-async def list_restaurants(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Restaurant).order_by(Restaurant.id))
-    return result.scalars().all()
+async def list_restaurants(current_admin: Any = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    """Владелец сети видит все заведения, сотрудник — только своё."""
+    query = select(Restaurant).order_by(Restaurant.id)
+    if current_admin.role != "superadmin":
+        query = query.where(Restaurant.id == current_admin.restaurant_id)
+    return (await db.execute(query)).scalars().all()
 
 @router.post("", response_model=RestaurantResponse)
 async def create_restaurant(
@@ -115,9 +121,14 @@ async def create_restaurant(
         theme["ui_config"] = ui_cfg
         rest_dict["theme_config"] = theme
 
+    # У нового заведения QR-коды сразу подписаны, поэтому придуманный номер стола не принимаем
+    theme = dict(rest_dict.get("theme_config") or {})
+    ui = {**DEFAULT_UI_CONFIG, **(theme.get("ui_config") or {})}
+    ui["service_bar"] = {**DEFAULT_UI_CONFIG["service_bar"], "table_check": "known", **((theme.get("ui_config") or {}).get("service_bar") or {})}
+    rest_dict["theme_config"] = {**theme, "ui_config": ui}
+
+    password_hash = await hash_password_async(check_new_password(data.admin_password)) if data.admin_password else None
     restaurant = Restaurant(**rest_dict)
-    if data.admin_password:
-        restaurant.admin_password_hash = await hash_password_async(data.admin_password.strip())
 
     db.add(restaurant)
     await db.commit()
@@ -132,7 +143,7 @@ async def create_restaurant(
 
         mgr_user = AdminUser(
             username=mgr_username,
-            password_hash=restaurant.admin_password_hash,
+            password_hash=password_hash,
             role="manager",
             restaurant_id=restaurant.id,
             is_active=True
@@ -180,20 +191,10 @@ async def update_restaurant(
     if "admin_password" in update_dict:
         raw_pwd = update_dict.pop("admin_password")
         if raw_pwd and raw_pwd.strip():
-            restaurant.admin_password_hash = await hash_password_async(raw_pwd.strip())
-            mgr_user = await find_restaurant_manager(db, restaurant.id)
-            if not mgr_user:
-                mgr_user = AdminUser(
-                    username=f"manager_{restaurant.slug}",
-                    password_hash=restaurant.admin_password_hash,
-                    role="manager",
-                    restaurant_id=restaurant.id,
-                    is_active=True
-                )
-                db.add(mgr_user)
-            else:
-                mgr_user.password_hash = restaurant.admin_password_hash
-                mgr_user.username = f"manager_{restaurant.slug}"
+            if getattr(current_admin, "role", None) not in ("superadmin", "manager"):
+                raise HTTPException(status_code=403, detail="Пароль управляющего меняет только управляющий")
+            await set_manager_password(db, restaurant, check_new_password(raw_pwd))
+            audit.record(db, restaurant.id, audit.user_name(current_admin), "staff", "Сменил пароль управляющего")
 
     # Форма не знает сохранённый токен и присылает пустое поле: это «не менять». Удаление — явный null
     for secret in ("telegram_bot_token", "telegram_chat_id"):
@@ -220,8 +221,13 @@ async def update_restaurant(
                 f"attempted unauthorized mutation of enabled_modules!"
             )
 
+    changed = [key for key, value in update_dict.items() if getattr(restaurant, key, None) != value]
     for key, value in update_dict.items():
+        if key in changed and key in ("service_charge_percent", "currency"):
+            changed[changed.index(key)] = f"{key}: {getattr(restaurant, key)} → {value}"
         setattr(restaurant, key, value)
+    if changed:
+        audit.record(db, restaurant.id, audit.user_name(current_admin), "settings", f"Заведение: {', '.join(changed)}")
 
     if admin_role == "superadmin" and "enabled_modules" in update_dict:
         flag_modified(restaurant, "enabled_modules")
@@ -459,10 +465,17 @@ def waiter_call_cooldown_seconds(ui_config: Dict[str, Any]) -> int:
     return min(seconds, 3600) if seconds > 0 else default
 
 
+async def is_known_table(db: AsyncSession, restaurant_id: int, table: str) -> bool:
+    """Стол есть на схеме. Пустая схема ничего не доказывает, поэтому номер принимаем."""
+    tables = set((await db.execute(select(DiningTable.table_number).where(DiningTable.restaurant_id == restaurant_id))).scalars().all())
+    return not tables or table in tables
+
+
 @router.post("/{slug}/service-requests", response_model=ServiceRequestResponse)
 async def create_service_request(
     slug: str,
     data: ServiceRequestCreate,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db)
 ):
@@ -486,8 +499,17 @@ async def create_service_request(
 
     normalized_table = data.table_number.strip()
 
+    # Гость не может завалить кухню и смену заявками. Предел на адрес высокий: весь зал сидит за одним Wi-Fi
+    too_many = "Слишком много запросов подряд. Подождите несколько минут или позовите официанта."
+    rate_limit.limit(f"guest:{rate_limit.client_address(request)}", rate_limit.ADDRESS_REQUESTS, rate_limit.GUEST_WINDOW, too_many)
+    rate_limit.limit(f"table:{restaurant.id}:{normalized_table}", rate_limit.TABLE_REQUESTS, rate_limit.GUEST_WINDOW, too_many)
+
+    table_check = (ui_cfg.get("service_bar") or {}).get("table_check") or DEFAULT_UI_CONFIG["service_bar"]["table_check"]
+    if table_check == "known" and not data.table_token and not await is_known_table(db, restaurant.id, normalized_table):
+        raise HTTPException(status_code=404, detail=f"Стола {normalized_table} нет. Проверьте номер или отсканируйте QR-код на столе.")
+
     # Anti-spoofing table signature verification: enforce when configured or when token is passed
-    if settings.ENFORCE_TABLE_SIGNATURE or data.table_token:
+    if settings.ENFORCE_TABLE_SIGNATURE or table_check == "signed" or data.table_token:
         if not data.table_token or not verify_table_signature(restaurant.id, normalized_table, data.table_token):
             logger.warning(
                 f"SECURITY ALERT: Spoofing attempt blocked for restaurant {restaurant.id}, "
@@ -643,7 +665,7 @@ class UsageEvent(BaseModel):
 
 
 @router.post("/{slug}/usage", status_code=204)
-async def count_usage(slug: str, data: UsageEvent, db: AsyncSession = Depends(get_db)):
+async def count_usage(slug: str, data: UsageEvent, request: Request, db: AsyncSession = Depends(get_db)):
     """Счётчик открытий меню и касаний киоска для обзора. Кто открыл — не сохраняется."""
     from sqlalchemy import update
     from sqlalchemy.exc import IntegrityError
@@ -652,6 +674,8 @@ async def count_usage(slug: str, data: UsageEvent, db: AsyncSession = Depends(ge
         raise HTTPException(status_code=404, detail="Ресторан не найден")
     if data.event != "menu_open":
         require_module(restaurant, ModuleAccess.KIOSK)
+    rate_limit.limit(f"usage:{rate_limit.client_address(request)}", rate_limit.ADDRESS_REQUESTS, rate_limit.GUEST_WINDOW,
+                     "Слишком много запросов подряд")
     rid = restaurant.id
     cfg = (await db.execute(select(BackofficeSettings).where(BackofficeSettings.restaurant_id == rid))).scalar_one_or_none()
     day = business_date(cfg, datetime.utcnow()) if cfg else (await restaurant_now(db, rid)).date()
@@ -689,20 +713,26 @@ async def guest_orders(slug: str, guest_session_id: str, db: AsyncSession = Depe
 async def list_service_requests(
     slug: str,
     status: Optional[str] = None,
+    limit: int = Query(300, ge=1, le=1000),
     current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
+    """Незавершённые все, завершённые — последние. Список опрашивается каждые секунды и не должен расти годами."""
     restaurant = await find_restaurant_by_slug(slug, db)
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
 
-    query = select(ServiceRequest).where(ServiceRequest.restaurant_id == restaurant.id).order_by(ServiceRequest.created_at.desc())
+    query = select(ServiceRequest).where(ServiceRequest.restaurant_id == restaurant.id, ServiceRequest.hidden_at.is_(None))
     if status:
-        query = query.where(ServiceRequest.status == status)
-    result = await db.execute(query)
-    return result.scalars().all()
+        rows = (await db.execute(query.where(ServiceRequest.status == status)
+                                 .order_by(ServiceRequest.created_at.desc()).limit(limit))).scalars().all()
+    else:
+        done = ServiceRequest.status.in_(["COMPLETED", "CANCELLED"])
+        rows = [*(await db.execute(query.where(~done))).scalars().all(),
+                *(await db.execute(query.where(done).order_by(ServiceRequest.created_at.desc()).limit(limit))).scalars().all()]
+    return sorted(rows, key=lambda r: (r.created_at, r.id), reverse=True)
 
 async def change_request_status(db: AsyncSession, req: ServiceRequest, new_status: str, admin) -> None:
     """Единые правила смены статуса: отмена заказа убирает его из счёта, отменённый заказ не оживает."""
@@ -717,7 +747,9 @@ async def change_request_status(db: AsyncSession, req: ServiceRequest, new_statu
             restaurant = await db.get(Restaurant, req.restaurant_id)
             if order_service.module_enabled(restaurant, ModuleAccess.POS):
                 check_permission(admin, "cancel_orders")
-            await order_service.cancel_ticket(db, req, "Отменён в списке вызовов", (admin.username or admin.role)[:64])
+            await order_service.cancel_ticket(db, req, "Отменён в списке вызовов", audit.user_name(admin))
+            audit.record(db, req.restaurant_id, audit.user_name(admin), "cancel_order", f"Заказ {req.id}, стол {req.table_number}",
+                         amount=req.total_amount, reason="Отменён в списке вызовов")
             return
     order_service.set_request_status(req, new_status)
     await order_service.sync_kitchen_status(db, req.id, new_status)
@@ -788,9 +820,8 @@ async def clear_all_service_requests(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Очистка заказов и вызовов. 
-    scope='all' полностью удаляет все записи для этого ресторана.
-    scope='completed' удаляет только архивные (COMPLETED / CANCELLED).
+    Убирает вызовы и заказы из списка. Записи остаются в отчётах: по ним считают скорость обслуживания и оценки гостей.
+    scope='all' сначала завершает незаконченные, scope='completed' трогает только завершённые.
     """
     restaurant = await find_restaurant_by_slug(slug, db)
     if not restaurant:
@@ -799,13 +830,19 @@ async def clear_all_service_requests(
     check_restaurant_access(current_admin, restaurant.id)
     check_permission(current_admin, "manage_settings")
 
-    del_query = delete(ServiceRequest).where(ServiceRequest.restaurant_id == restaurant.id)
+    query = select(ServiceRequest).where(ServiceRequest.restaurant_id == restaurant.id, ServiceRequest.hidden_at.is_(None))
     if scope == "completed":
-        del_query = del_query.where(ServiceRequest.status.in_(["COMPLETED", "CANCELLED"]))
-    
-    result = await db.execute(del_query)
+        query = query.where(ServiceRequest.status.in_(["COMPLETED", "CANCELLED"]))
+    rows = (await db.execute(query)).scalars().all()
+    for row in rows:
+        if row.status not in ("COMPLETED", "CANCELLED"):
+            row.status = "COMPLETED"
+            await order_service.sync_kitchen_status(db, row.id, "COMPLETED", measured=False)
+        row.hidden_at = datetime.utcnow()
+    if rows:
+        audit.record(db, restaurant.id, audit.user_name(current_admin), "settings", f"Очистил список вызовов: {len(rows)}")
     await db.commit()
-    return {"message": "История вызовов и заказов успешно очищена", "deleted_count": result.rowcount}
+    return {"message": "Список очищен, в отчётах всё сохранено", "deleted_count": len(rows)}
 
 
 # -------------------------------------------------------------

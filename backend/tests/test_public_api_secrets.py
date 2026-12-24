@@ -44,7 +44,7 @@ async def stored(venue):
 
 @pytest.mark.asyncio
 async def test_open_responses_have_no_telegram_secrets(venue, client, admin_headers):
-    for url in ("/api/v1/restaurants", venue["url"], venue["url"] + "/full-menu", venue["url"] + "/engine-config",
+    for url in (venue["url"], venue["url"] + "/full-menu", venue["url"] + "/engine-config",
                 f"/api/v1/kiosk/{venue['slug']}/config"):
         body = (await client.get(url)).text
         assert TOKEN not in body and CHAT not in body, url

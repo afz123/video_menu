@@ -241,11 +241,12 @@ def main():
         (os.path.join(DEPLOY_DIR, "setup.sh"), f"{remote_dir}/setup.sh"),
         (os.path.join(DEPLOY_DIR, "ensure_secrets.sh"), f"{remote_dir}/ensure_secrets.sh"),
         (os.path.join(DEPLOY_DIR, "set_superadmin_password.sh"), f"{remote_dir}/set_superadmin_password.sh"),
+        *((os.path.join(DEPLOY_DIR, name), f"{remote_dir}/{name}") for name in ("backup.sh", "restore.sh", "set_db_password.sh")),
         (IMAGES_TAR, f"{remote_dir}/images.tar.gz")
     ]
 
     if os.path.exists(os.path.join(DEPLOY_DIR, ".env")):
-        files_to_upload.append((os.path.join(DEPLOY_DIR, ".env"), f"{remote_dir}/.env"))
+        files_to_upload.append((os.path.join(DEPLOY_DIR, ".env"), f"{remote_dir}/.env.upload"))
 
     for local_f, remote_f in files_to_upload:
         if not os.path.exists(local_f):
@@ -259,6 +260,11 @@ def main():
             sftp.chmod(remote_f, 0o755)
 
     sftp.close()
+    # Пароль базы создан на сервере: локальный .env не должен его затереть
+    run_ssh(client, f"cd {remote_dir} && if [ -f .env.upload ]; then "
+                    "if grep -q '^POSTGRES_PASSWORD=' .env 2>/dev/null; then "
+                    "{ grep -v '^POSTGRES_PASSWORD=' .env.upload; echo; grep '^POSTGRES_PASSWORD=' .env; } > .env.merged; "
+                    "mv .env.merged .env; rm .env.upload; else mv .env.upload .env; fi; chmod 600 .env; fi")
 
     # 5. Выполнение setup.sh
     print("\n⚙️ Шаг 5: Проверка окружения на сервере (setup.sh)...")
@@ -280,7 +286,7 @@ def main():
     time.sleep(5)
     backend_ready = False
     for _ in range(12):
-        status = run_ssh(client, f"curl -s -o /dev/null -w '%{{http_code}}' http://localhost:{backend_port}/docs || echo '000'", show=False).strip()
+        status = run_ssh(client, f"curl -s -o /dev/null -w '%{{http_code}}' http://localhost:{backend_port}/api/health || echo '000'", show=False).strip()
         if status in ("200", "307"):
             print("✅ Бэкенд и база данных успешно запущены и отвечают!")
             backend_ready = True

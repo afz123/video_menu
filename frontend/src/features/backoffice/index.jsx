@@ -19,5 +19,6 @@ export const BACKOFFICE_TABS = [
   { id: 'finance', permission: 'manage_finance', label: 'Финансы', module: MODULES.FINANCE, flag: 'show_finance_tab', Component: panel(() => import('./FinancePanel'), 'FinancePanel') },
   { id: 'delivery', permission: 'manage_delivery', label: 'Доставка', module: MODULES.DELIVERY, flag: 'show_delivery_tab', Component: panel(() => import('./DeliveryPanel'), 'DeliveryPanel') },
   { id: 'guests', permission: 'manage_guests', label: 'Гости и бонусы', module: MODULES.LOYALTY, flag: 'show_guests_tab', Component: panel(() => import('./GuestsPanel'), 'GuestsPanel') },
-  { id: 'team', permission: 'manage_payroll', label: 'График и зарплата', module: MODULES.STAFF, flag: 'show_team_tab', Component: panel(() => import('./TeamPanel'), 'TeamPanel') }
+  { id: 'team', permission: 'manage_payroll', label: 'График и зарплата', module: MODULES.STAFF, flag: 'show_team_tab', Component: panel(() => import('./TeamPanel'), 'TeamPanel') },
+  { id: 'audit', permission: 'manage_settings', label: 'Журнал действий', module: MODULES.MENU, flag: 'show_audit_tab', Component: panel(() => import('./AuditPanel'), 'AuditPanel') }
 ];

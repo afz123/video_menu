@@ -47,6 +47,7 @@ frontend/.vite/
 !.env.example
 secrets.env
 deploy/images.tar
+deploy/backups/
 .env.local
 .env.development.local
 .env.test.local

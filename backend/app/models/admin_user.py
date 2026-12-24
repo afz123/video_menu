@@ -12,5 +12,6 @@ class AdminUser(Base):
     permissions = Column(JSON, default=lambda: ["view_menu", "toggle_stop_list", "resolve_requests"])
     restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=True)
     is_active = Column(Boolean, default=True)
+    sessions_from = Column(DateTime, nullable=True)  # смена пароля: более ранние входы недействительны
     created_at = Column(DateTime, default=datetime.utcnow)
 

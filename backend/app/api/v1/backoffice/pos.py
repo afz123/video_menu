@@ -15,12 +15,13 @@ from app.models.admin_user import AdminUser
 from app.models.operations import CashShift, FinanceCategory, FinanceTransaction, PaymentMethod, SalesOrder, SalesOrderItem, StaffMember
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.service_request import ServiceRequest
-from app.services.operations import guests, orders as svc, reports
+from app.services.operations import audit, guests, orders as svc, reports
 from app.services.operations.common import business_date, iso, lock_operations, money, owned, period_bounds
 from app.services.telegram_service import TelegramService
 
 router = APIRouter(prefix="/pos", tags=["Back-office: касса"])
 operate = access(ModuleAccess.POS, "operate_pos")
+cashier = access(ModuleAccess.POS, "manage_shift")
 control = access(ModuleAccess.POS, "cancel_orders")
 loyalty = access(ModuleAccess.LOYALTY, "operate_pos")
 
@@ -283,7 +284,9 @@ async def update_order(order_id: int, data: OrderPatch, admin: AdminSession = De
     if data.waiter is not None and (data.waiter.strip() or None) != order.waiter:
         if order.waiter:
             check_permission(admin, "cancel_orders")   # иначе чужие продажи и чаевые можно забрать себе
-        order.waiter = await known_waiter(ctx, data.waiter) if data.waiter.strip() else None
+        previous, order.waiter = order.waiter, await known_waiter(ctx, data.waiter) if data.waiter.strip() else None
+        if previous:
+            audit.record(ctx.db, ctx.rid, ctx.user, "waiter", f"{place(order)}: {previous} → {order.waiter or 'никто'}")
     if data.table_number is not None:
         order = await svc.move_order(ctx.db, order, data.table_number.strip())
     await ctx.db.commit()
@@ -307,6 +310,7 @@ async def discount(order_id: int, data: Discount, ctx: Context = Depends(control
         raise HTTPException(status_code=409, detail="Счёт уже закрыт")
     order.discount_percent, order.discount_reason = data.percent, f"{data.reason} ({ctx.user})"[:160]
     svc.recalculate(order)
+    audit.record(ctx.db, ctx.rid, ctx.user, "discount", f"{place(order)}: {data.percent:f}%", order.discount_amount, data.reason)
     await ctx.db.commit()
     return order_json(order)
 
@@ -318,6 +322,10 @@ class GuestLink(BaseModel):
 
 class BonusSpend(BaseModel):
     amount: Decimal = Field(ge=0, le=Decimal("999999999"))
+
+
+def place(order: SalesOrder) -> str:
+    return f"Счёт {order.id}, стол {order.table_number}"
 
 
 async def with_guest(ctx: Context, order: SalesOrder) -> dict:
@@ -363,6 +371,7 @@ async def cancel_item(order_id: int, item_id: int, data: Reason, ctx: Context = 
     if item is None:
         raise HTTPException(status_code=404, detail="Позиция не найдена")
     await svc.cancel_item(ctx.db, order, item, data.reason, ctx.user, data.write_off)
+    audit.record(ctx.db, ctx.rid, ctx.user, "cancel_item", f"{place(order)}: {item.quantity} × {item.name}", item.unit_price * item.quantity, data.reason)
     await ctx.db.commit()
     return order_json(order)
 
@@ -370,7 +379,9 @@ async def cancel_item(order_id: int, item_id: int, data: Reason, ctx: Context = 
 @router.post("/orders/{order_id}/cancel")
 async def cancel_order(order_id: int, data: Reason, ctx: Context = Depends(control)):
     order = await locked_order(ctx, order_id)
+    amount = order.total
     await svc.cancel_order(ctx.db, order, data.reason, ctx.user, data.write_off)
+    audit.record(ctx.db, ctx.rid, ctx.user, "cancel_order", place(order), amount, data.reason)
     await ctx.db.commit()
     return order_json(order)
 
@@ -385,6 +396,7 @@ async def refund(order_id: int, data: Refund, background: BackgroundTasks, ctx: 
     else:
         amount = order.total
         await svc.refund_order(ctx.db, order, data.reason, ctx.user, data.restock)
+    audit.record(ctx.db, ctx.rid, ctx.user, "refund", f"{place(order)}{', часть блюд' if data.items else ''}", amount, data.reason)
     await ctx.db.commit()
     await tell_owner(ctx, background, reports.refund_text(ctx.restaurant, order, amount, data.reason, ctx.user))
     return {**order_json(order), "refund": amount}
@@ -401,6 +413,8 @@ async def assign_tables(data: TableWaiter, admin: AdminSession = Depends(get_cur
     if login not in (None, ctx.user) or any(t.waiter not in (None, ctx.user) for t in rows):
         check_permission(admin, "cancel_orders")
     for table in rows:
+        if table.waiter != login:
+            audit.record(ctx.db, ctx.rid, ctx.user, "waiter", f"Стол {table.table_number}: {table.waiter or 'никто'} → {login or 'никто'}")
         table.waiter = login
     await ctx.db.commit()
     return {"tables": [t.table_number for t in rows], "waiter": login}
@@ -414,27 +428,29 @@ async def list_shifts(ctx: Context = Depends(operate)):
 
 
 @router.post("/shifts/open")
-async def open_shift(data: ShiftOpen, ctx: Context = Depends(operate)):
+async def open_shift(data: ShiftOpen, ctx: Context = Depends(cashier)):
     await lock_operations(ctx.db, ctx.rid)
     shift = await svc.start_shift(ctx.db, ctx.rid, data.opening_cash, ctx.user)
+    audit.record(ctx.db, ctx.rid, ctx.user, "shift", f"Открыл смену {shift.id}", data.opening_cash)
     await ctx.db.commit()
     return await shift_json(ctx, shift)
 
 
 @router.post("/shifts/close")
-async def close_shift(data: ShiftClose, background: BackgroundTasks, ctx: Context = Depends(operate)):
+async def close_shift(data: ShiftClose, background: BackgroundTasks, ctx: Context = Depends(cashier)):
     await lock_operations(ctx.db, ctx.rid)
     shift = await svc.open_shift(ctx.db, ctx.rid)
     if shift is None:
         raise HTTPException(status_code=409, detail="Кассовая смена не открыта")
     await svc.close_shift(ctx.db, shift, data.actual_cash, ctx.user)
+    audit.record(ctx.db, ctx.rid, ctx.user, "shift", f"Закрыл смену {shift.id}, в кассе {data.actual_cash:f}")
     await ctx.db.commit()
     await tell_owner(ctx, background, await reports.shift_summary(ctx.db, ctx.restaurant, shift))
     return await shift_json(ctx, shift)
 
 
 @router.post("/shifts/cash-move")
-async def cash_move(data: CashMove, ctx: Context = Depends(operate)):
+async def cash_move(data: CashMove, ctx: Context = Depends(cashier)):
     """Внесение и изъятие наличных в течение смены."""
     await lock_operations(ctx.db, ctx.rid)
     shift = await svc.open_shift(ctx.db, ctx.rid)
@@ -447,6 +463,7 @@ async def cash_move(data: CashMove, ctx: Context = Depends(operate)):
     ctx.db.add(FinanceTransaction(
         restaurant_id=ctx.rid, account_id=account.id, category_id=category.id, shift_id=shift.id,
         amount=money(data.amount) * (1 if data.direction == "in" else -1), comment=data.comment, created_by=ctx.user))
+    audit.record(ctx.db, ctx.rid, ctx.user, "cash_move", f"{'Внёс' if data.direction == 'in' else 'Забрал'} наличные, {category.name}", data.amount, data.comment)
     await ctx.db.commit()
     return await shift_json(ctx, shift)
 

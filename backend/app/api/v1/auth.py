@@ -1,13 +1,15 @@
 import os
 import json
 import secrets
-from fastapi import APIRouter, HTTPException, Depends, status
+from datetime import datetime
+from fastapi import APIRouter, HTTPException, Depends, Request, status
 from pydantic import BaseModel
 from typing import Optional, List
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core import rate_limit, security
 from app.core.database import get_db
 from app.models.restaurant import Restaurant
 from app.models.admin_user import AdminUser
@@ -23,8 +25,10 @@ from app.core.security import (
     verify_password_async,
     check_restaurant_access,
     check_permission,
-    AdminSession
+    AdminSession,
+    check_new_password
 )
+from app.services.operations import audit
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -37,6 +41,24 @@ async def find_restaurant_manager(db: AsyncSession, restaurant_id: int) -> Optio
         .order_by(AdminUser.is_active.desc(), AdminUser.id)
     )
     return result.scalars().first()
+
+
+async def set_password(user: AdminUser, password: str) -> None:
+    user.password_hash = await hash_password_async(password)
+    user.sessions_from = datetime.utcnow()
+
+
+async def set_manager_password(db: AsyncSession, rest: Restaurant, password: str) -> AdminUser:
+    """Пароль первого управляющего. Нет управляющего — заводим. Логин не меняем: человек его уже знает."""
+    user = await find_restaurant_manager(db, rest.id)
+    if user is None:
+        login = f"manager_{rest.slug}"[:64]
+        if (await db.execute(select(AdminUser.id).where(AdminUser.username == login))).scalar_one_or_none():
+            login = f"{login[:52]}_{rest.id}"
+        user = AdminUser(username=login, password_hash="", role="manager", restaurant_id=rest.id, is_active=True)
+        db.add(user)
+    await set_password(user, password)
+    return user
 
 
 def check_staff_change(
@@ -76,6 +98,7 @@ class LoginResponse(BaseModel):
     restaurant_slug: Optional[str] = None
     permissions: List[str] = []
     message: str
+    notice: Optional[str] = None
 
 
 class VerifyTokenRequest(BaseModel):
@@ -88,125 +111,44 @@ class ChangePasswordRequest(BaseModel):
     restaurant_slug: Optional[str] = None
 
 
+def login_response(message: str, role: str, permissions: List[str], username: str, rest: Optional[Restaurant] = None,
+                   notice: Optional[str] = None) -> LoginResponse:
+    token = create_admin_token(role=role, permissions=permissions, username=username,
+                               restaurant_id=rest.id if rest else None, restaurant_slug=rest.slug if rest else None)
+    return LoginResponse(
+        status="success", token=token, permissions=decode_admin_token(token)["permissions"], role=role,
+        restaurant_id=rest.id if rest else None, restaurant_slug=rest.slug if rest else None, message=message, notice=notice)
+
+
 @router.post("/login", response_model=LoginResponse)
-async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
+async def admin_login(data: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
     pwd = data.password.strip()
-    username = data.username.strip() if data.username else None
-
-    # Если логин указан — проверяем Супер-Админа напрямую из зашитого ядра
-    if username == "superadmin":
-        from app.core.security import IMMUTABLE_SUPERADMIN_HASH
-        if await verify_password_async(pwd, IMMUTABLE_SUPERADMIN_HASH):
-            token = create_admin_token(role="superadmin", permissions=["*"], username="superadmin")
-            return LoginResponse(
-                status="success",
-                token=token,
-                permissions=decode_admin_token(token)["permissions"],
-                role="superadmin",
-                message="Авторизация успешна (Владелец сети / SuperAdmin)"
-            )
-        # Также проверяем супер-админа в базе данных
-        u_res = await db.execute(
-            select(AdminUser).where(AdminUser.username == username, AdminUser.is_active == True)
-        )
-        user = u_res.scalars().first()
-        if user and user.password_hash and (await verify_password_async(pwd, user.password_hash)):
-            token = create_admin_token(role="superadmin", permissions=["*"], username="superadmin")
-            return LoginResponse(
-                status="success",
-                token=token,
-                permissions=decode_admin_token(token)["permissions"],
-                role="superadmin",
-                message="Авторизация успешна (Владелец сети / SuperAdmin)"
-            )
-        raise HTTPException(status_code=401, detail="Неверный пароль Супер-Админа")
-
-    # Если логин указан — авторизуем строго по логину и паролю
-    if username:
-        u_res = await db.execute(
-            select(AdminUser).where(AdminUser.username == username, AdminUser.is_active == True)
-        )
-        user = u_res.scalars().first()
-        if user and user.password_hash and (await verify_password_async(pwd, user.password_hash)):
-            rest = await db.get(Restaurant, user.restaurant_id) if user.restaurant_id else None
-            token = create_admin_token(
-                role=user.role,
-                permissions=user.permissions or (["*"] if user.role == "superadmin" else ["view_menu", "toggle_stop_list", "resolve_requests"]),
-                restaurant_id=user.restaurant_id,
-                restaurant_slug=rest.slug if rest else None,
-                username=user.username
-            )
-            role_title = "Владелец сети" if user.role == "superadmin" else f"Сотрудник ({user.role})"
-            return LoginResponse(
-                status="success",
-                token=token,
-                permissions=decode_admin_token(token)["permissions"],
-                role=user.role,
-                restaurant_id=user.restaurant_id,
-                restaurant_slug=rest.slug if rest else None,
-                message=f"Авторизация успешна ({user.username} • {role_title})"
-            )
-
+    username = (data.username or "").strip()
+    if not username:
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
 
-    # Фоллбэк без логина (для обратной совместимости)
-    # 1. Проверка мастер-пользователя (SuperAdmin) в PostgreSQL
-    superadmin_res = await db.execute(
-        select(AdminUser).where(AdminUser.role == "superadmin", AdminUser.is_active == True)
-    )
-    master_admin = superadmin_res.scalars().first()
-    if master_admin and master_admin.password_hash:
-        if await verify_password_async(pwd, master_admin.password_hash):
-            token = create_admin_token(role="superadmin", permissions=["*"], username="superadmin")
-            return LoginResponse(
-                status="success",
-                token=token,
-                permissions=decode_admin_token(token)["permissions"],
-                role="superadmin",
-                message="Авторизация успешна (Владелец сети / SuperAdmin)"
-            )
+    # Перебор пароля: считаем только неудачи, обычный вход не ограничен
+    by_address = f"login:{username.lower()}:{rate_limit.client_address(request)}"
+    by_name = f"login:{username.lower()}"
+    if rate_limit.count(by_address, rate_limit.LOGIN_WINDOW) >= rate_limit.LOGIN_FAILS_FROM_ADDRESS \
+            or rate_limit.count(by_name, rate_limit.LOGIN_WINDOW) >= rate_limit.LOGIN_FAILS_TOTAL:
+        raise HTTPException(status_code=429, detail="Слишком много неверных попыток. Подождите 15 минут")
 
-    # 2. Проверка доступа управляющего (Manager) для конкретного заведения
-    if data.slug:
-        res = await db.execute(select(Restaurant).where(Restaurant.slug == data.slug.strip()))
-        rest = res.scalar_one_or_none()
-        if rest:
-            mgr = await find_restaurant_manager(db, rest.id)
-            if mgr and mgr.is_active and mgr.password_hash and (await verify_password_async(pwd, mgr.password_hash)):
-                token = create_admin_token(
-                    role="manager",
-                    permissions=mgr.permissions or ["*"],
-                    restaurant_id=rest.id,
-                    restaurant_slug=rest.slug,
-                    username=mgr.username
-                )
-                return LoginResponse(
-                    status="success",
-                    token=token,
-                    permissions=decode_admin_token(token)["permissions"],
-                    role="manager",
-                    restaurant_id=rest.id,
-                    restaurant_slug=rest.slug,
-                    message=f"Авторизация успешна (Управляющий филиала: {rest.name})"
-                )
+    user = (await db.execute(select(AdminUser).where(
+        AdminUser.username == username, AdminUser.is_active.is_(True)))).scalars().first()
+    is_owner = username == "superadmin"
+    if (is_owner and await verify_password_async(pwd, security.IMMUTABLE_SUPERADMIN_HASH)) \
+            or (user and await verify_password_async(pwd, user.password_hash)):
+        if is_owner:
+            notice = ("Задайте свой пароль владельца: на сервере выполните bash set_superadmin_password.sh"
+                      if security.needs_own_superadmin_password() else None)
+            return login_response("Вход выполнен", "superadmin", ["*"], "superadmin", notice=notice)
+        rest = await db.get(Restaurant, user.restaurant_id) if user.restaurant_id else None
+        permissions = user.permissions or (["*"] if user.role == "superadmin" else ["view_menu", "toggle_stop_list", "resolve_requests"])
+        return login_response("Вход выполнен", user.role, permissions, user.username, rest)
 
-            if rest.admin_password_hash and (await verify_password_async(pwd, rest.admin_password_hash)):
-                token = create_admin_token(
-                    role="manager",
-                    permissions=["*"],
-                    restaurant_id=rest.id,
-                    restaurant_slug=rest.slug
-                )
-                return LoginResponse(
-                    status="success",
-                    token=token,
-                    permissions=decode_admin_token(token)["permissions"],
-                    role="manager",
-                    restaurant_id=rest.id,
-                    restaurant_slug=rest.slug,
-                    message=f"Авторизация успешна (Управляющий филиала: {rest.name})"
-                )
-
+    rate_limit.hit(by_address, rate_limit.LOGIN_WINDOW)
+    rate_limit.hit(by_name, rate_limit.LOGIN_WINDOW)
     raise HTTPException(status_code=401, detail="Неверный логин или пароль")
 
 
@@ -224,81 +166,37 @@ async def change_admin_password(
     current_admin: AdminSession = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    curr = data.current_password.strip()
-    new_p = data.new_password.strip()
-
-    if len(new_p) < 4:
-        raise HTTPException(status_code=400, detail="Новый пароль должен содержать минимум 4 символа")
-
-    # If manager of a specific branch
-    if getattr(current_admin, "role", None) == "manager" and getattr(current_admin, "restaurant_id", None):
-        rest = await db.get(Restaurant, current_admin.restaurant_id)
+    new_p = check_new_password(data.new_password)
+    if current_admin.role == "superadmin":
+        # Пароль управляющего владелец сети меняет без старого, свой — только скриптом на сервере
+        if not data.restaurant_slug:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Пароль владельца меняют на сервере: bash set_superadmin_password.sh")
+        rest = (await db.execute(select(Restaurant).where(Restaurant.slug == data.restaurant_slug.strip()))).scalar_one_or_none()
         if not rest:
-            raise HTTPException(status_code=404, detail="Заведение не найдено")
-        if not rest.admin_password_hash or not (await verify_password_async(curr, rest.admin_password_hash)):
-            raise HTTPException(status_code=400, detail="Текущий пароль филиала указан неверно")
-
-        new_hash = await hash_password_async(new_p)
-        rest.admin_password_hash = new_hash
-
-        # Синхронизация с таблицей admin_users
-        mgr_user = await find_restaurant_manager(db, rest.id)
-        if not mgr_user:
-            mgr_user = AdminUser(
-                username=f"manager_{rest.slug}",
-                password_hash=new_hash,
-                role="manager",
-                restaurant_id=rest.id,
-                is_active=True
-            )
-            db.add(mgr_user)
-        else:
-            mgr_user.password_hash = new_hash
-
-        await db.commit()
-        return {
-            "status": "success",
-            "message": f"Пароль управляющего для '{rest.name}' успешно обновлен!"
-        }
-
-    # Дальше — сброс пароля любого ресторана без старого пароля: только владелец сети
-    if current_admin.role != "superadmin":
-        raise HTTPException(status_code=403, detail="Пароль управляющего может сменить только сам управляющий или владелец сети")
-
-    # If superadmin changing a specific restaurant's password
-    if data.restaurant_slug:
-        res = await db.execute(select(Restaurant).where(Restaurant.slug == data.restaurant_slug.strip()))
-        target_rest = res.scalar_one_or_none()
-        if not target_rest:
             raise HTTPException(status_code=404, detail="Указанное заведение не найдено")
-        new_hash = await hash_password_async(new_p)
-        target_rest.admin_password_hash = new_hash
-
-        mgr_user = await find_restaurant_manager(db, target_rest.id)
-        if not mgr_user:
-            mgr_user = AdminUser(
-                username=f"manager_{target_rest.slug}",
-                password_hash=new_hash,
-                role="manager",
-                restaurant_id=target_rest.id,
-                is_active=True
-            )
-            db.add(mgr_user)
-        else:
-            mgr_user.password_hash = new_hash
-
+        await set_manager_password(db, rest, new_p)
+        audit.record(db, rest.id, audit.user_name(current_admin), "staff", "Сменил пароль управляющего")
         await db.commit()
-        return {
-            "status": "success",
-            "message": f"Пароль для '{target_rest.name}' успешно обновлен владельцем сети!"
-        }
+        return {"status": "success", "message": f"Пароль управляющего «{rest.name}» изменён"}
 
-    # Otherwise superadmin updating network master password in Database
-    # Пароль супер-админа зашит в ядре и не подлежит изменению через БД
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Пароль Супер-Админа аппаратно зашит в бинарном ядре платформы и защищён от изменения через БД."
-    )
+    if data.restaurant_slug and current_admin.role != "manager":
+        raise HTTPException(status_code=403, detail="Чужой пароль меняет только управляющий")
+    if current_admin.username:
+        user = (await db.execute(select(AdminUser).where(AdminUser.username == current_admin.username))).scalar_one_or_none()
+    else:
+        user = await find_restaurant_manager(db, current_admin.restaurant_id) if current_admin.role == "manager" else None
+    if user is None:
+        raise HTTPException(status_code=403, detail="Войдите под своим логином")
+    if not await verify_password_async(data.current_password.strip(), user.password_hash):
+        raise HTTPException(status_code=400, detail="Текущий пароль указан неверно")
+    await set_password(user, new_p)
+    audit.record(db, user.restaurant_id, user.username, "staff", "Сменил свой пароль")
+    await db.commit()
+    # Прежние входы закрыты, поэтому выдаём новый: на этом устройстве человек остаётся в системе
+    token = create_admin_token(role=user.role, permissions=user.permissions, restaurant_id=user.restaurant_id,
+                               restaurant_slug=current_admin.restaurant_slug, username=user.username)
+    return {"status": "success", "message": "Пароль изменён. На других устройствах нужно войти заново", "token": token}
 
 
 @router.post("/logout")
@@ -371,7 +269,7 @@ async def create_staff_member(
     if exists:
         raise HTTPException(status_code=400, detail="Сотрудник с таким логином уже зарегистрирован")
 
-    pwd_hash = await hash_password_async(data.password.strip())
+    pwd_hash = await hash_password_async(check_new_password(data.password))
     new_user = AdminUser(
         username=data.username.strip(),
         password_hash=pwd_hash,
@@ -381,6 +279,7 @@ async def create_staff_member(
         is_active=True
     )
     db.add(new_user)
+    audit.record(db, rest.id, audit.user_name(current_admin), "staff", f"Добавил {new_user.username}, роль {new_user.role}")
     await db.commit()
     await db.refresh(new_user)
     return {
@@ -407,6 +306,14 @@ async def update_staff_member(
     check_restaurant_access(current_admin, user.restaurant_id)
     check_staff_change(current_admin, user.role, data.role, data.permissions)
 
+    changes = []
+    if data.role is not None and data.role != user.role:
+        changes.append(f"роль {user.role} → {data.role}")
+    if data.permissions is not None and set(data.permissions) != set(user.permissions or []):
+        given, taken = sorted(set(data.permissions) - set(user.permissions or [])), sorted(set(user.permissions or []) - set(data.permissions))
+        changes += [f"выданы права: {', '.join(given)}"] * bool(given) + [f"сняты права: {', '.join(taken)}"] * bool(taken)
+    if data.is_active is not None and data.is_active != user.is_active:
+        changes.append("вход включён" if data.is_active else "вход отключён")
     if data.role is not None:
         user.role = data.role
     if data.permissions is not None:
@@ -414,7 +321,10 @@ async def update_staff_member(
     if data.is_active is not None:
         user.is_active = data.is_active
     if data.password and data.password.strip():
-        user.password_hash = await hash_password_async(data.password.strip())
+        await set_password(user, check_new_password(data.password))
+        changes.append("новый пароль")
+    if changes:
+        audit.record(db, user.restaurant_id, audit.user_name(current_admin), "staff", f"{user.username}: {'; '.join(changes)}")
 
     await db.commit()
     await db.refresh(user)
@@ -441,6 +351,7 @@ async def delete_staff_member(
         raise HTTPException(status_code=404, detail="Сотрудник не найден")
     check_restaurant_access(current_admin, user.restaurant_id)
     check_staff_change(current_admin, user.role)
+    audit.record(db, user.restaurant_id, audit.user_name(current_admin), "staff", f"Удалил {user.username}")
     await db.delete(user)
     await db.commit()
     return {"status": "deleted", "id": user_id}

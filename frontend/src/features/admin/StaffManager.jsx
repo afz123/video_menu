@@ -27,6 +27,30 @@ const ROLES = [
     label: 'Повар',
     desc: 'Монитор раздачи кухни (KDS) и экстренная остановка блюд (стоп-лист)',
     defaultPermissions: ['view_menu', 'toggle_stop_list']
+  },
+  {
+    id: 'cashier',
+    label: 'Кассир',
+    desc: 'Счета, оплата, отмены и кассовая смена',
+    defaultPermissions: ['view_menu', 'toggle_stop_list', 'resolve_requests', 'operate_pos', 'manage_shift', 'cancel_orders']
+  },
+  {
+    id: 'courier',
+    label: 'Курьер',
+    desc: 'Заказы доставки и самовывоза',
+    defaultPermissions: ['view_menu', 'manage_delivery']
+  },
+  {
+    id: 'storekeeper',
+    label: 'Кладовщик',
+    desc: 'Склад, техкарты и закупки',
+    defaultPermissions: ['view_menu', 'manage_inventory', 'manage_purchasing']
+  },
+  {
+    id: 'owner',
+    label: 'Владелец заведения',
+    desc: 'Показатели, финансы, зарплата и журнал действий',
+    defaultPermissions: ['view_menu', 'view_analytics', 'manage_finance', 'manage_payroll', 'manage_guests', 'manage_settings']
   }
 ];
 
@@ -59,7 +83,12 @@ const PERMISSION_OPTIONS = [
   {
     key: 'operate_pos',
     label: 'Работа с кассой',
-    desc: 'Счета столов, приём заказов, оплата и кассовые смены'
+    desc: 'Счета столов, приём заказов и оплата'
+  },
+  {
+    key: 'manage_shift',
+    label: 'Кассовая смена',
+    desc: 'Открытие и закрытие смены, внесение и изъятие наличных'
   },
   {
     key: 'cancel_orders',
@@ -100,6 +129,11 @@ const PERMISSION_OPTIONS = [
     key: 'manage_payroll',
     label: 'График и зарплата',
     desc: 'Смены, табель, премии, штрафы и выплаты'
+  },
+  {
+    key: 'manage_settings',
+    label: 'Настройки заведения',
+    desc: 'Реквизиты, оформление, конструктор, отчёты в Telegram и журнал действий'
   }
 ];
 
@@ -406,7 +440,7 @@ export const StaffManager = ({ restaurantSlug }) => {
                       required={!editingUser}
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder={editingUser ? '' : 'Минимум 4 символа'}
+                      placeholder={editingUser ? '' : 'Минимум 8 символов'}
                       className="ad-input" style={{ padding: '8px 40px 8px 12px' }}
                     />
                     <button

@@ -20,6 +20,7 @@ export const DEFAULT_UI_CONFIG = {
     show_overview_tab: true,
     show_telegram_reports: true,
     show_team_tab: true,
+    show_audit_tab: true,
     show_guests_tab: true,
     show_delivery_tab: true
   },
@@ -49,6 +50,7 @@ export const DEFAULT_UI_CONFIG = {
     show_add_to_cart_btn: true
   },
   service_bar: {
+    table_check: 'any',
     show_service_bar: true,
     show_call_waiter_btn: true,
     show_request_bill_btn: true,

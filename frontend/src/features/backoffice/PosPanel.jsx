@@ -14,7 +14,7 @@ const ITEM_STATUS = {
 const OFF_PREMISE = ['DELIVERY', 'PICKUP'];
 const ORDER_STATUS = { OPEN: ['Открыт', 'warning'], CLOSED: ['Оплачен', 'good'], CANCELLED: ['Отменён', ''], REFUNDED: ['Возврат', 'critical'] };
 
-const Shift = ({ svc, floor, reload }) => {
+const Shift = ({ svc, floor, reload, canShift }) => {
   const [cash, setCash] = useState('');
   const [move, setMove] = useState({ category_id: '', amount: '', direction: 'out', comment: '' });
   const [mode, setMode] = useState(null);
@@ -32,11 +32,11 @@ const Shift = ({ svc, floor, reload }) => {
     return (
       <Panel title="Кассовая смена закрыта">
         <Note note={note} />
-        <p className="bo-hint">Заказы принимать можно, оплату — после открытия смены.</p>
-        <div className="bo-row" style={{ alignItems: 'flex-end', marginTop: 12 }}>
+        <p className="bo-hint">Заказы принимать можно, оплату — после открытия смены.{!canShift && ' Смену открывает кассир или управляющий.'}</p>
+        {canShift && <div className="bo-row" style={{ alignItems: 'flex-end', marginTop: 12 }}>
           <Field label="Наличных в кассе (пусто — как в учёте)"><Input value={cash} onChange={setCash} inputMode="decimal" /></Field>
           <Button kind="primary" disabled={busy} onClick={() => run(async () => svc.openShift({ opening_cash: cash.trim() ? required(cash) : null }))}>Открыть смену</Button>
-        </div>
+        </div>}
       </Panel>
     );
   }
@@ -45,8 +45,8 @@ const Shift = ({ svc, floor, reload }) => {
       title={`Смена №${shift.id}, открыта ${formatDateTime(shift.opened_at)}`}
       actions={<>
         <span className="bo-hint">В кассе должно быть {money(shift.expected_cash)}</span>
-        <Button active={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')}>Внести или изъять</Button>
-        <Button active={mode === 'close'} onClick={() => setMode(mode === 'close' ? null : 'close')}>Закрыть смену</Button>
+        {canShift && <Button active={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')}>Внести или изъять</Button>}
+        {canShift && <Button active={mode === 'close'} onClick={() => setMode(mode === 'close' ? null : 'close')}>Закрыть смену</Button>}
       </>}
     >
       <Note note={note} />
@@ -394,6 +394,7 @@ export const PosPanel = ({ slug, dishes, restaurantName, can = () => true }) => 
   }, [filter]);
   const history = useRemote(() => (view === 'floor' ? Promise.resolve([]) : view === 'orders' ? svc.orders(query) : svc.cashShifts()), [svc, view, query]);
   const canControl = can('cancel_orders');
+  const canShift = can('manage_shift');
   const sendKey = useRef(null);
   if (!sendKey.current) sendKey.current = createSendKey();
   const { busy, note, run } = useAction();
@@ -434,7 +435,7 @@ export const PosPanel = ({ slug, dishes, restaurantName, can = () => true }) => 
         items={[{ id: 'floor', label: 'Зал и счета' }, { id: 'orders', label: 'История счетов' }, { id: 'shifts', label: 'Смены' }]} />
       <Note error={floor.error || history.error} note={note} />
       {view === 'floor' && floor.data && <>
-        <Shift svc={svc} floor={floor.data} reload={floor.reload} />
+        <Shift svc={svc} floor={floor.data} reload={floor.reload} canShift={canShift} />
         <div className="bo-pos">
           <Panel title="Столы">
             {floor.data.tables.length === 0 && <p className="bo-hint">Столов пока нет. Добавьте их во вкладке бронирования.</p>}
