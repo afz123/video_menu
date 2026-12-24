@@ -54,9 +54,18 @@ async def hash_password_async(password: str, salt: Optional[str] = None) -> str:
     return await asyncio.to_thread(_compute)
 
 
+# Хэши демо-паролей, которые открыто лежат в репозитории: вход по ним возможен только в разработке
+PUBLISHED_PASSWORD_HASHES = frozenset({
+    "0123456789abcdef0123456789abcdef$81099d818b89c8bd6eb98a94698e053edfb59a092363020a6e25e790a33710d7",
+})
+
+
 def verify_password(password: str, password_hash: Optional[str]) -> bool:
     """Verifies a plain password against a stored PBKDF2 hash (synchronous)."""
     if not password_hash or "$" not in password_hash:
+        return False
+    if password_hash in PUBLISHED_PASSWORD_HASHES and not _is_dev_environment():
+        logger.warning("Вход по демо-паролю из репозитория отклонён: в production он отключён")
         return False
     try:
         salt, hashed = password_hash.split("$", 1)
@@ -65,31 +74,14 @@ def verify_password(password: str, password_hash: Optional[str]) -> bool:
         ).hex()
         if secrets.compare_digest(hashed, test_hash):
             return True
-        if secrets.compare_digest(hashed, hashlib.sha256(password.encode("utf-8")).hexdigest()):
-            return True
-        return False
+        return secrets.compare_digest(hashed, hashlib.sha256(password.encode("utf-8")).hexdigest())
     except Exception:
         return False
 
 
 async def verify_password_async(password: str, password_hash: Optional[str]) -> bool:
     """Async PBKDF2 password verification via thread pool to prevent Event Loop freezing."""
-    if not password_hash or "$" not in password_hash:
-        return False
-    def _compute():
-        try:
-            salt, hashed = password_hash.split("$", 1)
-            test_hash = hashlib.pbkdf2_hmac(
-                "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000
-            ).hex()
-            if secrets.compare_digest(hashed, test_hash):
-                return True
-            if secrets.compare_digest(hashed, hashlib.sha256(password.encode("utf-8")).hexdigest()):
-                return True
-            return False
-        except Exception:
-            return False
-    return await asyncio.to_thread(_compute)
+    return await asyncio.to_thread(verify_password, password, password_hash)
 
 
 def generate_table_signature(restaurant_id: int, table: str, key: Optional[str] = None) -> str:

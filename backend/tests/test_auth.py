@@ -85,3 +85,31 @@ async def test_change_password_superadmin_forbidden(client, admin_headers):
     )
     assert res.status_code == 403
     assert "Пароль Супер-Админа аппаратно зашит" in res.json()["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [
+    {"username": "superadmin", "password": "admin123"},
+    {"password": "admin123", "slug": "asr-royale"},
+])
+async def test_published_demo_password_is_rejected_in_production(client, monkeypatch, payload):
+    """Демо-пароль из репозитория не должен открывать админку на боевом сервере."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    res = await client.post("/api/v1/auth/login", json=payload)
+    assert res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_own_superadmin_password_works_in_production(client, monkeypatch):
+    """Личный пароль супер-админа продолжает работать на боевом сервере."""
+    from app.core import security
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(security, "IMMUTABLE_SUPERADMIN_HASH", security.hash_password("own-private-password"))
+    res = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "superadmin", "password": "own-private-password"}
+    )
+    assert res.status_code == 200
+    assert res.json()["role"] == "superadmin"
