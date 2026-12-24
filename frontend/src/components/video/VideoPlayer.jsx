@@ -41,6 +41,9 @@ export const VideoPlayer = ({
   const videoRef = useRef(null);
 
   const effectiveMuted = onToggleSound ? !isSoundEnabled : localMuted;
+  // Через ref: иначе переключение звука и любая перерисовка ленты запускали бы видео с начала
+  const soundRef = useRef(null);
+  soundRef.current = { muted: effectiveMuted, onToggleSound };
 
   // Sync mute state with current audio mode
   useEffect(() => {
@@ -60,7 +63,7 @@ export const VideoPlayer = ({
         video.src = videoSrc;
         video.load();
       }
-      video.muted = effectiveMuted;
+      video.muted = soundRef.current.muted;
 
       const playPromise = video.play();
       if (playPromise !== undefined) {
@@ -72,8 +75,8 @@ export const VideoPlayer = ({
             if (isSubscribed) {
               if (err.name === 'NotAllowedError') {
                 video.muted = true;
-                if (!effectiveMuted && onToggleSound) {
-                  onToggleSound();
+                if (!soundRef.current.muted && soundRef.current.onToggleSound) {
+                  soundRef.current.onToggleSound();
                 }
               }
               if (err.name !== 'AbortError') {
@@ -100,7 +103,7 @@ export const VideoPlayer = ({
         video.load();
       }
     };
-  }, [isCurrent, videoSrc, effectiveMuted, onToggleSound]);
+  }, [isCurrent, videoSrc]);
 
   // Handle visibility changes (browser tab minimized/restored)
   useEffect(() => {

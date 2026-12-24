@@ -79,6 +79,7 @@ export const menuService = {
     api.put(`/categories/${id}`, data),
   deleteCategory: (id) => 
     api.delete(`/categories/${id}`),
+  reorderDishes: (items) => api.post('/dishes/reorder', items),
   reorderCategories: (items) => 
     api.post('/categories/reorder', items),
 
@@ -129,6 +130,11 @@ export const menuService = {
     api.post(`/restaurants/${slug}/service-requests`, data),
   getGuestOrders: (slug, sessionId) =>
     api.get(`/restaurants/${slug}/guest-orders?guest_session_id=${encodeURIComponent(sessionId)}`),
+  getTableBill: (slug, { table, token = '', sessionId = '' }) =>
+    api.get(`/guest/${slug}/table-bill?${new URLSearchParams({ table, token, guest_session_id: sessionId })}`),
+  rateVisit: (slug, data) => api.post(`/guest/${slug}/feedback`, data),
+  findBooking: (slug, data) => api.post(`/guest/${slug}/booking`, data),
+  cancelBooking: (slug, data) => api.post(`/guest/${slug}/booking/cancel`, data),
   getServiceRequests: (slug, status) => 
     api.get(`/restaurants/${slug}/service-requests${status ? `?status=${status}` : ''}`),
   updateServiceRequestStatus: (slug, reqId, status) => 
@@ -166,6 +172,7 @@ export const menuService = {
     if (status && status !== 'ALL') url += `&status=${encodeURIComponent(status)}`;
     return api.get(url);
   },
+  createHostBooking: (slug, data) => api.post(`/reservations/admin?restaurant_slug=${encodeURIComponent(slug)}`, data),
   // Передаём только то, что меняется: лишний table_id: null снял бы бронь со стола
   updateReservation: (reservationId, changes) => api.patch(`/reservations/${reservationId}/status`, changes),
   getAdminZones: (slug) => api.get(`/reservations/admin/zones?restaurant_slug=${encodeURIComponent(slug)}`),

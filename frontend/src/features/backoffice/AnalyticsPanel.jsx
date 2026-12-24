@@ -57,9 +57,9 @@ const SettingsForm = ({ svc, onSaved }) => {
   );
 };
 
-export const AnalyticsPanel = ({ slug }) => {
+export const AnalyticsPanel = ({ slug, can = () => true }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
-  const { from, to, control } = usePeriod('week');
+  const { from, to, control } = usePeriod('this_month');
   const [view, setView] = useState('summary');
   const { data, error, reload } = useRemote(() => svc.dashboard(from, to), [svc, from, to]);
   const money = (v) => formatMoney(v, data?.currency);
@@ -74,7 +74,7 @@ export const AnalyticsPanel = ({ slug }) => {
     <div className="bo">
       {control}
       <Switcher value={view} onChange={setView} items={[{ id: 'summary', label: 'Сводка' }, { id: 'menu', label: 'Меню' },
-        { id: 'team', label: 'Команда и кухня' }, { id: 'settings', label: 'Параметры' }]} />
+        { id: 'team', label: 'Команда и кухня' }, can('manage_settings') && { id: 'settings', label: 'Параметры' }].filter(Boolean)} />
       <Note error={error} />
       {view === 'settings' && <SettingsForm svc={svc} onSaved={reload} />}
       {data && view === 'summary' && <>

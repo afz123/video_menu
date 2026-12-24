@@ -1,6 +1,6 @@
 /** Разделы боковой панели. Порядок групп и страниц задаёт и то, что откроется сотруднику первым. */
 export const NAV_GROUPS = [
-  { title: 'Смена', tabs: ['overview', 'pos', 'reservations', 'service_requests', 'delivery'] },
+  { title: 'Смена', tabs: ['overview', 'pos', 'reservations', 'service_requests', 'delivery', 'my_work'] },
   { title: 'Меню', tabs: ['dishes', 'categories', 'recipes'] },
   { title: 'Деньги и запасы', tabs: ['analytics', 'finance', 'purchasing', 'inventory'] },
   { title: 'Люди', tabs: ['guests', 'team', 'staff', 'audit'] },

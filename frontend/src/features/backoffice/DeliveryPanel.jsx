@@ -32,7 +32,7 @@ const Card = ({ row, currency, busy, act, onBill }) => {
         {row.status === 'NEW' && <Button kind="primary" disabled={busy} onClick={() => act(row.id, { action: 'confirm' })}>Подтвердить</Button>}
         {row.status === 'CONFIRMED' && row.kind === 'DELIVERY' && <Button kind="primary" onClick={() => open('on_way')}>Отдать курьеру</Button>}
         {(row.status === 'ON_WAY' || (row.status === 'CONFIRMED' && row.kind === 'PICKUP')) && <Button kind="primary" disabled={busy} onClick={() => act(row.id, { action: 'done' })}>Вручён гостю</Button>}
-        {row.order_id && !row.paid && row.status !== 'CANCELLED' && <Button onClick={() => onBill(row.order_id)}>Принять оплату</Button>}
+        {onBill && row.order_id && !row.paid && row.status !== 'CANCELLED' && <Button onClick={() => onBill(row.order_id)}>Принять оплату</Button>}
         {['NEW', 'CONFIRMED', 'ON_WAY'].includes(row.status) && <Button kind="danger" onClick={() => open('cancel')}>Отменить</Button>}
       </div>
       {mode && (
@@ -124,7 +124,7 @@ export const DeliveryPanel = ({ slug, dishes, restaurantName, can = () => true }
         onChanged={async (r) => { if (r?.items) setBill(r); await list.reload(); }} />}
       {bill && <div><Button onClick={() => setBill(null)}>Закрыть карточку счёта</Button></div>}
       {view === 'active' && (rows.length
-        ? <div className="bo-grid">{rows.map((r) => <Card key={r.id} row={r} currency={currency} busy={busy} onBill={openBill}
+        ? <div className="bo-grid">{rows.map((r) => <Card key={r.id} row={r} currency={currency} busy={busy} onBill={can('operate_pos') ? openBill : null}
           act={(id, data) => run(async () => svc.deliveryAction(id, data))} />)}</div>
         : list.data && <Panel title="В работе"><p className="bo-hint">Новых заказов нет. Заказы с сайта появятся здесь сами.</p></Panel>)}
       {view === 'new' && <NewOrder svc={svc} dishes={dishes} currency={currency} onCreated={() => setView('active')} />}

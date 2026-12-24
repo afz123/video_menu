@@ -6,7 +6,7 @@ import { useUI } from '../../context/UIConfigContext';
 import { X, Check, Plus, AlertCircle } from 'lucide-react';
 
 export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
   const ui = useUI();
   const coursesEnabled = ui?.kitchen_pacing?.enable_courses_system !== false;
   const cardUI = ui?.dish_card || {};
@@ -157,7 +157,7 @@ export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
           <div>
             <span style={{ fontSize: '11px', color: 'var(--accent-gold)', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: '700' }}>
-              Параметры приготовления
+              {say('Как приготовить')}
             </span>
             <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '22px', color: '#fff', margin: '2px 0 0 0' }}>
               {dishName}
@@ -195,7 +195,7 @@ export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
                     {group.name}
                   </span>
                   <span style={{ fontSize: '11px', color: group.required ? 'var(--accent-gold)' : 'var(--text-muted)' }}>
-                    {group.required ? 'Обязательно' : 'Опционально'}
+                    {say(group.required ? 'Обязательно' : 'По желанию')}
                   </span>
                 </div>
 
@@ -266,14 +266,14 @@ export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
           {coursesEnabled && !ui?.cart?.wishlist_only_mode && (
             <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '14px', padding: '14px', border: '1px solid rgba(212, 175, 55, 0.2)' }}>
               <div style={{ fontSize: '12px', color: 'var(--accent-gold)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>⏱️ Порядок подачи (Курс кухни)</span>
+                <span>{say('Когда подать')}</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
                 {[
-                  { id: 'Курс 1 (Закуски)', label: '🥗 Курс 1 (Закуски)' },
-                  { id: 'Курс 2 (Горячее)', label: '🥩 Курс 2 (Горячее)' },
-                  { id: 'Курс 3 (Десерт)', label: '🍰 Курс 3 (Десерт)' },
-                  { id: 'По готовности кухни', label: '⚡ По готовности' }
+                  { id: 'Курс 1 (Закуски)', label: say('Курс 1 (Закуски)') },
+                  { id: 'Курс 2 (Горячее)', label: say('Курс 2 (Горячее)') },
+                  { id: 'Курс 3 (Десерт)', label: say('Курс 3 (Десерт)') },
+                  { id: 'По готовности кухни', label: say('По готовности кухни') }
                 ].map((c) => {
                   const isActive = selectedCourse === c.id;
                   return (
@@ -320,20 +320,20 @@ export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
               <span style={{ fontSize: '20px' }}>🍷</span>
               <div style={{ fontSize: '12px', color: '#fff', lineHeight: '1.4' }}>
                 <span style={{ color: 'var(--accent-gold)', fontWeight: '700', textTransform: 'uppercase', fontSize: '10px', display: 'block', letterSpacing: '0.06em' }}>
-                  Идеальная пара к блюду
+                  {say('Подходит к блюду')}
                 </span>
-                <span>{dish.pairings[0].text || dish.pairings[0].dish_name || 'Бокал выдержанного вина'}</span>
+                <span>{dish.pairings[0].text || dish.pairings[0].dish_name || ''}</span>
               </div>
             </div>
           )}
 
           <div>
             <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Пожелание повару (опционально):
+              {say('Пожелание повару')}
             </label>
             <input
               type="text"
-              placeholder="Своё пожелание (например: без соли, подать первым)"
+              placeholder={say('Например, без соли')}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               style={{
@@ -353,7 +353,7 @@ export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
         {/* Footer Action */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', paddingTop: '10px' }}>
           <div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Итого за блюдо:</div>
+            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{say('Итого')}</div>
             <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--accent-gold)' }}>
               {totalPrice} <span style={{ fontSize: '14px' }}>{dish.currency}</span>
             </div>
@@ -379,7 +379,7 @@ export const ModifierModal = ({ dish, onClose, onAddToCart }) => {
             }}
           >
             <Plus size={18} strokeWidth={2.5} />
-            <span>Добавить в заказ</span>
+            <span>{say('В заказ')}</span>
           </button>
         </div>
       </div>

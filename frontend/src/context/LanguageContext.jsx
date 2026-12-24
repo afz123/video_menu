@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { guestText } from './guestText';
 
 const LanguageContext = createContext(null);
 
@@ -21,6 +22,8 @@ export const AVAILABLE_LANGUAGES = [
 
 export const SUPPORTED_LANGUAGES = AVAILABLE_LANGUAGES;
 
+const RTL_LANGUAGES = ['ar', 'fa'];
+
 export const LanguageProvider = ({ supportedLocales = ['ru', 'en', 'tj'], defaultLocale = 'ru', children }) => {
   const [currentLang, setCurrentLang] = useState(() => {
     const saved = localStorage.getItem('user_menu_lang');
@@ -30,6 +33,8 @@ export const LanguageProvider = ({ supportedLocales = ['ru', 'en', 'tj'], defaul
 
   useEffect(() => {
     localStorage.setItem('user_menu_lang', currentLang);
+    document.documentElement.lang = currentLang === 'tj' ? 'tg' : currentLang;
+    document.documentElement.dir = RTL_LANGUAGES.includes(currentLang) ? 'rtl' : 'ltr';
   }, [currentLang]);
 
   // Helper to translate JSON dictionary field: {"ru": "...", "en": "..."}
@@ -39,8 +44,11 @@ export const LanguageProvider = ({ supportedLocales = ['ru', 'en', 'tj'], defaul
     return transObj[currentLang] || transObj[defaultLocale] || transObj['ru'] || transObj['en'] || Object.values(transObj)[0] || fallback;
   };
 
+  /** Подпись интерфейса: ключ — русский текст, {n} подставляется из values. */
+  const say = (text, values) => guestText(text, currentLang, values);
+
   return (
-    <LanguageContext.Provider value={{ currentLang, setLang: setCurrentLang, resetLang: () => setCurrentLang(defaultLocale), t, supportedLocales }}>
+    <LanguageContext.Provider value={{ currentLang, say, setLang: setCurrentLang, resetLang: () => setCurrentLang(defaultLocale), t, supportedLocales }}>
       {children}
     </LanguageContext.Provider>
   );
@@ -52,6 +60,7 @@ export const useLanguage = () => {
     currentLang: 'ru',
     setLang: () => {},
     resetLang: () => {},
+    say: (text, values) => guestText(text, 'ru', values),
     t: (obj) => (typeof obj === 'string' ? obj : obj?.ru || ''),
     supportedLocales: ['ru', 'en', 'tj']
   };

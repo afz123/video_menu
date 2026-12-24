@@ -2,7 +2,7 @@
 
 Файл собирает `scripts/memory_sync.py`. Руками не править.
 
-Всего адресов: 158. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
+Всего адресов: 165. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
 
 ## Authentication
 
@@ -161,7 +161,9 @@
 | PUT | `/api/v1/backoffice/{slug}/team/members/{member_id}` | `update_member` | staff | manage_payroll |
 | GET | `/api/v1/backoffice/{slug}/team/shifts` | `shifts` | staff | manage_payroll |
 | PUT | `/api/v1/backoffice/{slug}/team/shifts` | Смена сотрудника за день. Все четыре времени пустые — смена удаляется. | staff | manage_payroll |
-| POST | `/api/v1/backoffice/{slug}/team/shifts/clock` | Отметка прихода и ухода текущим временем ресторана. Уход закрывает и смену, начатую вчера. | staff | manage_payroll |
+| POST | `/api/v1/backoffice/{slug}/team/shifts/clock` | `clock` | staff | manage_payroll |
+| GET | `/api/v1/backoffice/{slug}/team/me` | Свои смены, начисления и чаевые. Чужих данных здесь нет. | staff |  |
+| POST | `/api/v1/backoffice/{slug}/team/me/clock` | `my_clock` | staff |  |
 | GET | `/api/v1/backoffice/{slug}/team/payroll` | `payroll` | staff | manage_payroll |
 | POST | `/api/v1/backoffice/{slug}/team/entries` | Премия и штраф меняют начисление, выплата сразу проходит по финансам. | staff | manage_payroll |
 | DELETE | `/api/v1/backoffice/{slug}/team/entries/{entry_id}` | Ошибочная запись убирается, а деньги возвращаются на счёт встречной операцией. | staff | manage_payroll |
@@ -196,6 +198,15 @@
 | POST | `/api/v1/dishes/reorder` | `reorder_dishes` |  | edit_dish |
 | POST | `/api/v1/dishes/upload-video` | Receives raw video (.mp4, .mov, .webm, .mkv, .avi) or photo from smartphone / DSLR, |  | edit_dish |
 
+## Гость
+
+| Метод | Адрес | Что делает | Модуль | Право |
+|---|---|---|---|---|
+| GET | `/api/v1/guest/{slug}/table-bill` | Открытый счёт стола со всеми заказами. Его видит тот, кто за столом: по подписи QR-кода или по ключу сессии, | pos |  |
+| POST | `/api/v1/guest/{slug}/feedback` | Оценка визита без запроса счёта. Ставит тот, кто заказывал; повторная оценка заменяет прежнюю. | service_dispatch |  |
+| POST | `/api/v1/guest/{slug}/booking` | `booking_status` |  |  |
+| POST | `/api/v1/guest/{slug}/booking/cancel` | `cancel_booking` |  |  |
+
 ## Kiosk
 
 | Метод | Адрес | Что делает | Модуль | Право |
@@ -217,6 +228,7 @@
 | GET | `/api/v1/reservations/admin/zones` | Залы и столы для редактора, вместе с отключёнными: иначе их нельзя включить обратно. |  | вход сотрудника |
 | GET | `/api/v1/reservations/slots` | Публичный эндпоинт: отдает доступные слоты времени для гостя, | reservations |  |
 | POST | `/api/v1/reservations` | Создание бронирования стола гостем (со смартфона, QR-меню или уличного киоска). | reservations |  |
+| POST | `/api/v1/reservations/admin` | Пределы для гостей здесь не действуют: хостес сажает и вне сетки времени, и за стол меньше по вместимости. | reservations | manage_reservations |
 | GET | `/api/v1/reservations/admin/list` | Список броней для панели хостес и управляющего (Журнал & Шахматка). | reservations | вход сотрудника |
 | PATCH | `/api/v1/reservations/{reservation_id}/status` | 1-Click смена статуса бронирования хостес: |  | manage_reservations |
 | POST | `/api/v1/reservations/admin/zones` | Создание новой зоны / зала в ресторане |  | manage_reservations |

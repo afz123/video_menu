@@ -16,9 +16,11 @@ from app.services.operations.common import iso, lock_operations, money, owned, r
 
 router = APIRouter(prefix="/team", tags=["Back-office: персонал"])
 manage = access(ModuleAccess.STAFF, "manage_payroll")
+anyone = access(ModuleAccess.STAFF)   # своя смена: любой вошедший сотрудник видит только себя
 Clock = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 MAX_PERIOD_DAYS = 370
 FORGOTTEN_SHIFT_DAYS = 2
+SCHEDULE_AHEAD_DAYS = 14
 
 
 class MemberIn(BaseModel):
@@ -151,17 +153,29 @@ async def save_shift(data: ShiftIn, ctx: Context = Depends(manage)):
 
 @router.post("/shifts/clock")
 async def clock(data: ClockIn, ctx: Context = Depends(manage)):
-    """Отметка прихода и ухода текущим временем ресторана. Уход закрывает и смену, начатую вчера."""
     await lock_operations(ctx.db, ctx.rid)
     await owned(ctx.db, StaffMember, data.member_id, ctx.rid, "Сотрудник")
+    return await mark_time(ctx, data.member_id, data.action)
+
+
+async def working_day(ctx: Context) -> tuple[date, str]:
+    """Учётный день и время: приход в час ночи относится к вчерашней смене."""
     now = await restaurant_now(ctx.db, ctx.rid)
-    # Учётный день: приход в час ночи относится к вчерашней смене
-    today, time = (now - timedelta(hours=ctx.settings.day_start_hour)).date(), now.strftime("%H:%M")
-    opened = (await ctx.db.execute(select(WorkShift).where(
-        WorkShift.member_id == data.member_id, WorkShift.fact_start.isnot(None), WorkShift.fact_end.is_(None),
+    return (now - timedelta(hours=ctx.settings.day_start_hour)).date(), now.strftime("%H:%M")
+
+
+async def opened_shift(ctx: Context, member_id: int, today: date) -> Optional[WorkShift]:
+    return (await ctx.db.execute(select(WorkShift).where(
+        WorkShift.member_id == member_id, WorkShift.fact_start.isnot(None), WorkShift.fact_end.is_(None),
         WorkShift.work_date > today - timedelta(days=FORGOTTEN_SHIFT_DAYS))
         .order_by(WorkShift.work_date.desc()))).scalars().first()
-    if data.action == "out":
+
+
+async def mark_time(ctx: Context, member_id: int, action: str) -> dict:
+    """Отметка прихода и ухода текущим временем ресторана. Уход закрывает и смену, начатую вчера."""
+    today, time = await working_day(ctx)
+    opened = await opened_shift(ctx, member_id, today)
+    if action == "out":
         if opened is None:
             raise HTTPException(status_code=409, detail="Сотрудник не отмечен на смене")
         opened.fact_end = time
@@ -169,15 +183,65 @@ async def clock(data: ClockIn, ctx: Context = Depends(manage)):
     else:
         if opened is not None:
             raise HTTPException(status_code=409, detail=f"Смена за {opened.work_date:%d.%m} ещё не закрыта")
-        row = await shift_of(ctx, data.member_id, today)
+        row = await shift_of(ctx, member_id, today)
         if row is not None and row.fact_end:
             raise HTTPException(status_code=409, detail="Смена за сегодня уже закрыта. Время можно исправить в табеле")
         if row is None:
-            row = WorkShift(restaurant_id=ctx.rid, member_id=data.member_id, work_date=today)
+            row = WorkShift(restaurant_id=ctx.rid, member_id=member_id, work_date=today)
             ctx.db.add(row)
         row.fact_start = time
     await ctx.db.commit()
     return shift_json(row)
+
+
+async def myself(ctx: Context) -> StaffMember:
+    row = (await ctx.db.execute(select(StaffMember).where(
+        StaffMember.restaurant_id == ctx.rid, StaffMember.login == ctx.user, StaffMember.is_active.is_(True)))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Ваш логин не привязан к сотруднику. Попросите управляющего указать его в разделе «График и зарплата».")
+    return row
+
+
+def self_clock_allowed(ctx: Context) -> bool:
+    return (ctx.restaurant.ui_config.get("admin_tabs") or {}).get("allow_self_clock") is not False
+
+
+@router.get("/me")
+async def my_work(date_from: date, date_to: date, ctx: Context = Depends(anyone)):
+    """Свои смены, начисления и чаевые. Чужих данных здесь нет."""
+    check_period(date_from, date_to)
+    member = await myself(ctx)
+    today, _ = await working_day(ctx)
+    opened = await opened_shift(ctx, member.id, today)
+    done = await shift_of(ctx, member.id, today)
+
+    async def between(start: date, end: date) -> list[dict]:
+        return [shift_json(s) for s in (await ctx.db.execute(select(WorkShift).where(
+            WorkShift.member_id == member.id, WorkShift.work_date >= start, WorkShift.work_date <= end)
+            .order_by(WorkShift.work_date))).scalars().all()]
+    entries = (await ctx.db.execute(select(PayrollEntry).where(
+        PayrollEntry.member_id == member.id, PayrollEntry.entry_date >= date_from, PayrollEntry.entry_date <= date_to)
+        .order_by(PayrollEntry.id.desc()))).scalars().all()
+    pay = next((r for r in await team.payroll(ctx.db, ctx.rid, ctx.settings, date_from, date_to) if r["member_id"] == member.id), None)
+    return {"name": member.name, "position": member.position, "currency": ctx.restaurant.currency, "today": today,
+            "working_since": opened.fact_start if opened else None, "can_clock": self_clock_allowed(ctx),
+            "finished_today": bool(done and done.fact_end),
+            "upcoming": await between(today, today + timedelta(days=SCHEDULE_AHEAD_DAYS)),
+            "shifts": await between(date_from, date_to), "pay": pay,
+            "entries": [{"id": e.id, "kind": e.kind, "amount": e.amount, "entry_date": e.entry_date, "comment": e.comment}
+                        for e in entries]}
+
+
+class MyClock(BaseModel):
+    action: Literal["in", "out"]
+
+
+@router.post("/me/clock")
+async def my_clock(data: MyClock, ctx: Context = Depends(anyone)):
+    if not self_clock_allowed(ctx):
+        raise HTTPException(status_code=403, detail="Приход и уход отмечает управляющий")
+    await lock_operations(ctx.db, ctx.rid)
+    return await mark_time(ctx, (await myself(ctx)).id, data.action)
 
 
 @router.get("/payroll")

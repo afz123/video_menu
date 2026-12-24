@@ -220,3 +220,4 @@
 .ad-toggle > span small { display: block; margin-top: 2px; }
 .ad-sticky { position: sticky; top: 64px; z-index: 20; margin: -8px 0; padding: 8px 0; background: var(--bg-core); }
 @media (max-width: 960px) { .ad-sticky { top: 56px; } }
+.ad-row > .ad-grow { flex: 1 1 160px; min-width: 0; }

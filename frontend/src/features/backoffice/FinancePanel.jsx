@@ -45,6 +45,7 @@ export const FinancePanel = ({ slug }) => {
     setForm(null);
   }, 'Записано');
 
+  const saveMethod = (m, change) => run(() => svc.updateMethod(m.id, { name: m.name, account_id: m.account_id, is_active: m.is_active, ...change }), 'Способ оплаты изменён');
   const isMoney = form && ['in', 'out', 'supplier', 'transfer'].includes(form.type);
   const categories = (data?.categories || []).filter((c) => !c.is_system && (form?.type === 'in' ? ['other_income', 'owner'] : ['opex', 'payroll', 'tax', 'capex', 'owner']).includes(c.kind));
   const pnl = data?.pnl;
@@ -93,6 +94,12 @@ export const FinancePanel = ({ slug }) => {
               { title: 'Просрочено', num: true, render: (s) => (s.overdue > 0 ? <Tag tone="critical">{money(s.overdue)}</Tag> : '—') }]} />
           </Panel>
         </div>
+        <Panel title="Способы оплаты на кассе">
+          <DataTable rows={data.payment_methods} empty="Способов оплаты нет" isOff={(m) => !m.is_active} columns={[
+            { title: 'Название', render: (m) => m.name },
+            { title: 'Деньги приходят на счёт', render: (m) => <Select aria-label={`Счёт: ${m.name}`} value={m.account_id} disabled={busy} options={accounts} onChange={(v) => saveMethod(m, { account_id: Number(v) })} /> },
+            { title: '', num: true, render: (m) => <Button small disabled={busy} onClick={() => saveMethod(m, { is_active: !m.is_active })}>{m.is_active ? 'Убрать с кассы' : 'Вернуть на кассу'}</Button> }]} />
+        </Panel>
         <Panel title="Операции">
           <DataTable rows={data.transactions} empty="Операций за период нет" columns={[
             { title: 'Когда', render: (t) => formatDateTime(t.occurred_at) }, { title: 'Счёт', render: (t) => t.account }, { title: 'Статья', render: (t) => t.category },

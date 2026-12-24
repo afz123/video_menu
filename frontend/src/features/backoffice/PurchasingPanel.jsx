@@ -16,7 +16,7 @@ const orderText = (p) => [
   p.expected_date ? `Поставка: ${p.expected_date}` : null, p.comment || null
 ].filter(Boolean).join('\n');
 
-export const PurchasingPanel = ({ slug, currency, restaurantName }) => {
+export const PurchasingPanel = ({ slug, currency, restaurantName, can = () => true }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
   const [view, setView] = useState('control');
   const [cardId, setCardId] = useState(null);
@@ -150,7 +150,7 @@ export const PurchasingPanel = ({ slug, currency, restaurantName }) => {
                   await svc.purchaseAction(p.id, 'send');
                   try { await navigator.clipboard.writeText(orderText(p)); return { copied: true }; } catch (_) { return { copied: false }; }
                 }, (r) => (r.copied ? 'Заявка отмечена отправленной. Текст скопирован, вставьте его поставщику в мессенджер' : `Заявка отмечена отправленной. Передайте поставщику:\n${orderText(p)}`))}>Отправить</Button>}
-                {['SENT', 'PARTIAL'].includes(p.status) && <Button small onClick={() => setReceipt({ order: p, number: '', lines: p.lines.filter((l) => l.quantity > l.received_quantity)
+                {can('manage_inventory') && ['SENT', 'PARTIAL'].includes(p.status) && <Button small onClick={() => setReceipt({ order: p, number: '', lines: p.lines.filter((l) => l.quantity > l.received_quantity)
                   .map((l) => newLine({ ingredient_id: String(l.ingredient_id), quantity: String(Math.round((l.quantity - l.received_quantity) * 10000) / 10000), price: String(l.price) })) })}>Принять</Button>}
                 {['DRAFT', 'SENT', 'PARTIAL'].includes(p.status) && <Button small kind="danger" disabled={busy} onClick={() => window.confirm(`Отменить заявку №${p.id}?`) && run(() => svc.purchaseAction(p.id, 'cancel'), 'Заявка отменена')}>Отменить</Button>}
               </div>

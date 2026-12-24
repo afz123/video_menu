@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
 import { 
   Sparkles, Check, ZoomIn, ZoomOut, 
   RotateCcw, Move, List, DoorClosed, 
@@ -20,6 +21,7 @@ export const InteractiveFloorPlan = ({
   onUpdateTablePosition = null,
   onEditTableDetails = null
 }) => {
+  const { say } = useLanguage();
   const [displayMode, setDisplayMode] = useState('MAP'); // 'MAP' | 'LIST'
   const [hoveredTable, setHoveredTable] = useState(null);
   const [previewTable, setPreviewTable] = useState(null);
@@ -230,7 +232,7 @@ export const InteractiveFloorPlan = ({
               transition: 'all 0.15s ease'
             }}
           >
-            <span>План зала</span>
+            <span>{say('План зала')}</span>
           </button>
 
           <button
@@ -252,7 +254,7 @@ export const InteractiveFloorPlan = ({
             }}
           >
             <List size={14} />
-            <span>Списком</span>
+            <span>{say('Списком')}</span>
           </button>
         </div>
 
@@ -289,7 +291,7 @@ export const InteractiveFloorPlan = ({
             }}
           >
             <Sparkles size={13} />
-            <span>✨ Подобрать лучший стол</span>
+            <span>{say('Подобрать стол')}</span>
           </button>
         )}
       </div>
@@ -380,7 +382,7 @@ export const InteractiveFloorPlan = ({
               }}
             >
               <div style={{ fontSize: '9px', fontWeight: '800', color: 'var(--accent-gold)', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                Этаж
+                {say('Этаж')}
               </div>
               {availableFloors.map((fNum) => {
                 const isSelectedFloor = activeFloor === fNum;
@@ -392,7 +394,7 @@ export const InteractiveFloorPlan = ({
                       e.stopPropagation();
                       handleFloorChange(fNum);
                     }}
-                    title={`Перейти на ${fNum}-й этаж`}
+                    title={say('Этаж {n}', { n: fNum })}
                     style={{
                       width: '46px',
                       height: '46px',
@@ -440,7 +442,7 @@ export const InteractiveFloorPlan = ({
             <img
               key={masterFloorPlanUrl}
               src={masterFloorPlanUrl}
-              alt={`План ${activeFloor}-го этажа`}
+              alt={say('Этаж {n}', { n: activeFloor })}
               draggable={false}
               style={{
                 position: 'absolute',
@@ -552,7 +554,7 @@ export const InteractiveFloorPlan = ({
                       </span>
                     </div>
                     <span style={{ fontSize: '9px', fontWeight: '700', opacity: isSelected ? 0.9 : 0.75, marginTop: '2px' }}>
-                      {tbl.max_capacity} чел
+                      {say('до {n}', { n: tbl.max_capacity })}
                     </span>
                   </div>
 
@@ -641,7 +643,7 @@ export const InteractiveFloorPlan = ({
           >
             <span style={{ color: 'var(--accent-gold)' }}>{activeFloor}F</span>
             <span>•</span>
-            <span>{currentZone?.name || 'Зал'}</span>
+            <span>{currentZone?.name || say('Зал')}</span>
           </div>
         </div>
       )}
@@ -651,7 +653,7 @@ export const InteractiveFloorPlan = ({
         <div style={{ maxHeight: '380px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {zoneTables.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-              На этом этаже пока нет столов
+              {say('На этом этаже нет столов')}
             </div>
           ) : (
             zoneTables.map((tbl) => {
@@ -696,13 +698,13 @@ export const InteractiveFloorPlan = ({
                     </div>
                     <div>
                       <div style={{ fontSize: '14px', fontWeight: '700', color: '#fff' }}>
-                        {isCabin ? `Закрытая VIP-кабина №${tbl.table_number}` : `Стол №${tbl.table_number}`}
+                        {isCabin ? say('Кабина №{n}', { n: tbl.table_number }) : say('Стол №{n}', { n: tbl.table_number })}
                         <span style={{ color: 'var(--accent-gold)', fontSize: '11px', marginLeft: '6px' }}>
-                          ({activeFloor}-й этаж)
+                          ({say('Этаж {n}', { n: activeFloor })})
                         </span>
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        Вместимость: {tbl.min_capacity}–{tbl.max_capacity} чел
+                        {say('Гостей: {n}', { n: `${tbl.min_capacity}–${tbl.max_capacity}` })}
                       </div>
                     </div>
                   </div>
@@ -733,7 +735,7 @@ export const InteractiveFloorPlan = ({
             {previewTable.photo_url ? (
               <img
                 src={previewTable.photo_url}
-                alt={`Стол №${previewTable.table_number}`}
+                alt={say('Стол №{n}', { n: previewTable.table_number })}
                 style={{ width: '52px', height: '52px', borderRadius: '10px', objectFit: 'cover', border: '1px solid var(--accent-gold)' }}
               />
             ) : (
@@ -755,10 +757,10 @@ export const InteractiveFloorPlan = ({
             )}
             <div>
               <div style={{ fontSize: '14px', fontWeight: '700', color: '#fff' }}>
-                Стол №{previewTable.table_number} • {activeFloor}-й этаж ({currentZone?.name || 'Зал'})
+                {say('Стол №{n}', { n: previewTable.table_number })}, {currentZone?.name || say('Зал')}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Вместимость: {previewTable.min_capacity}–{previewTable.max_capacity} чел
+                {say('Гостей: {n}', { n: `${previewTable.min_capacity}–${previewTable.max_capacity}` })}
                 {previewTable.features?.length > 0 && ` • ✨ ${previewTable.features.join(', ')}`}
               </div>
             </div>
@@ -786,7 +788,7 @@ export const InteractiveFloorPlan = ({
             {!isEditor && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#10b981', fontSize: '12px', fontWeight: '700' }}>
                 <CheckCircle2 size={15} />
-                <span>Свободен на {selectedTime || 'выбранное время'}</span>
+                <span>{selectedTime ? say('Свободен в {n}', { n: selectedTime }) : say('Свободен')}</span>
               </div>
             )}
           </div>

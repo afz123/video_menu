@@ -17,6 +17,8 @@ export const backofficeService = (slug) => {
     payroll: (from, to) => api.get(`${base}/team/payroll?${period(from, to)}`),
     addPayrollEntry: (data) => api.post(`${base}/team/entries`, data),
     deletePayrollEntry: (id) => api.delete(`${base}/team/entries/${id}`),
+    myWork: (from, to) => api.get(`${base}/team/me?${period(from, to)}`),
+    myClock: (action) => api.post(`${base}/team/me/clock`, { action }),
     // Гости и бонусы
     guests: (query) => api.get(`${base}/guests?query=${encodeURIComponent(query || '')}`),
     guest: (id) => api.get(`${base}/guests/${id}`),
@@ -94,6 +96,7 @@ export const backofficeService = (slug) => {
     transfer: (data) => api.post(`${base}/finance/transfers`, data),
     createAccount: (data) => api.post(`${base}/finance/accounts`, data),
     createCategory: (data) => api.post(`${base}/finance/categories`, data),
+    updateMethod: (id, data) => api.put(`${base}/finance/payment-methods/${id}`, data),
     createMethod: (data) => api.post(`${base}/finance/payment-methods`, data),
     audit: ({ from, to, action, search, before }) => api.get(`${base}/audit?${period(from, to)}&action=${action}&search=${encodeURIComponent(search)}${before ? `&before_id=${before}` : ''}`),
     // Аналитика

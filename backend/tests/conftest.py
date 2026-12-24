@@ -31,6 +31,9 @@ async def setup_test_db(event_loop):
         except Exception:
             pass
     await seed_database()
+    # Часы подачи демо-меню сняты: иначе заказ в тестах проходил бы днём и падал ночью
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE categories SET schedule_start = NULL, schedule_end = NULL"))
     yield
 
 @pytest.fixture(autouse=True)

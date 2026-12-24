@@ -56,7 +56,7 @@
   height: 100dvh;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
 }
@@ -70,6 +70,11 @@
   scroll-snap-stop: always;
   height: 100vh;
   height: 100dvh;
+}
+
+/* iOS приближает страницу, когда в поле шрифт мельче 16px, и сама назад не отдаляет */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
 }
 
 /* Kiosk mode protections against unwanted touch gestures */

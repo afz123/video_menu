@@ -6,11 +6,11 @@ import { DEFAULT_UI_CONFIG } from '../../../context/UIConfigContext';
 const visible = (role, permissions) => BACKOFFICE_TABS.filter((t) => canOpen(t, role, permissions)).map((t) => t.id);
 
 describe('Доступ к вкладкам учёта', () => {
-  it('управляющий видит всё, официант только кассу', () => {
+  it('управляющий видит всё, официант кассу и свою смену', () => {
     expect(visible('manager', [])).toHaveLength(BACKOFFICE_TABS.length);
-    expect(visible('waiter', ['view_menu', 'operate_pos'])).toEqual(['pos']);
-    expect(visible('chef', ['manage_inventory'])).toEqual(['inventory', 'recipes']);
-    expect(visible('waiter', null)).toEqual([]);
+    expect(visible('waiter', ['view_menu', 'operate_pos'])).toEqual(['pos', 'my_work']);
+    expect(visible('chef', ['manage_inventory'])).toEqual(['inventory', 'recipes', 'my_work']);
+    expect(visible('waiter', null)).toEqual(['my_work']);
   });
   it('платные модули учёта не включаются сами, если список модулей пуст', () => {
     expect(DEFAULT_MODULES).toHaveLength(7);

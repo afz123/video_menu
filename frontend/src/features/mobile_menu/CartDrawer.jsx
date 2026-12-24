@@ -6,9 +6,13 @@ import { useModules, MODULES } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
 import { createSendKey } from '../../services/sendKey';
 import { OrderStatusTracker } from './OrderStatusTracker';
-import { X, Trash2, Plus, Minus, Send, CheckCircle2, QrCode, Sparkles, RefreshCw, Users, Heart } from 'lucide-react';
+import { X, Plus, Minus, Send, CheckCircle2, Users, Heart } from 'lucide-react';
 import { DeliveryCheckout, DeliveryStatus, DeliverySwitch, useDelivery } from './DeliveryCheckout';
 import { SmartBillSplitModal } from './SmartBillSplitModal';
+import { TableField } from './TableField';
+import { TableBill } from './TableBill';
+import { VisitRating } from './VisitRating';
+import { tableMode, tokenForTable } from './menuRules';
 
 const COURSES_OPTIONS = [
   { id: 'Курс 1 (Закуски)', label: '🥗 Курс 1' },
@@ -16,6 +20,12 @@ const COURSES_OPTIONS = [
   { id: 'Курс 3 (Десерт)', label: '🍰 Курс 3' },
   { id: 'По готовности кухни', label: '⚡ По готовности' }
 ];
+
+/** Скидка, сбор и чаевые счёта уже внутри цены каждого блюда: доли гостей сойдутся с итогом. */
+const billAsCart = (bill) => {
+  const factor = Number(bill.subtotal) ? Number(bill.total) / Number(bill.subtotal) : 1;
+  return bill.items.map((i) => ({ dish: { name: i.name }, quantity: i.quantity, totalPrice: Number(i.unit_price) * factor, chosenOptions: i.options.map((name) => ({ name })) }));
+};
 
 export const CartDrawer = ({
   cartItems = [],
@@ -29,9 +39,12 @@ export const CartDrawer = ({
   onUpdateQty,
   onUpdateItemCourse,
   onClearCart,
-  onSetTableNumber
+  onSetTableNumber,
+  availableTables = [],
+  bill = null,
+  hasOrder = false
 }) => {
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
   const { hasModule } = useModules();
   const canFinance = hasModule(MODULES.GUEST_FINANCE);
 
@@ -39,9 +52,8 @@ export const CartDrawer = ({
   const cartUI = ui?.cart || {};
   const coursesEnabled = ui?.kitchen_pacing?.enable_courses_system !== false;
   const [table, setTable] = useState(tableNumber || '');
-  const [isEditingTable, setIsEditingTable] = useState(false);
-  // Именно номер из ссылки: по введённому тексту поле закрывалось бы после первой цифры
-  const isTableFromQr = Boolean(tableNumber);
+  const needsScan = tableMode({ tableNumber, signature: tableSignature, tableCheck: ui?.service_bar?.table_check }) === 'scan';
+  const [error, setError] = useState(null);
   // Гость с подписанным QR уже сидит за столом, доставка ему не нужна
   const canDeliver = hasModule(MODULES.DELIVERY) && hasModule(MODULES.POS) && cartUI.show_delivery_btn !== false
     && !cartUI.wishlist_only_mode && !tableSignature;
@@ -54,7 +66,7 @@ export const CartDrawer = ({
 
   const [splitCount, setSplitCount] = useState(1);
   const [tipPercent, setTipPercent] = useState(0); // чаевые добровольные: гость выбирает сам
-  const [isSmartSplitOpen, setIsSmartSplitOpen] = useState(false);
+  const [splitSource, setSplitSource] = useState(null); // cart — набранные блюда, bill — счёт стола
   const [, forceUpdate] = useState(0);
 
   useEffect(() => {
@@ -92,10 +104,11 @@ export const CartDrawer = ({
 
   const handleSendOrder = async () => {
     if (!table.trim()) {
-      alert('Пожалуйста, укажите номер вашего стола (например: 12)');
+      setError(say('Укажите номер стола'));
       return;
     }
 
+    setError(null);
     setIsSubmitting(true);
     try {
       if (onSetTableNumber) onSetTableNumber(table.trim());
@@ -110,7 +123,7 @@ export const CartDrawer = ({
 
       const order = {
         table_number: table.trim(),
-        table_token: tableSignature || undefined,
+        table_token: tokenForTable(table, tableNumber, tableSignature),
         guest_session_id: guestSessionId || undefined,
         request_type: isRepeatOrder ? 'repeat_order' : 'order',
         guest_comment: orderComment + splitComment,
@@ -139,7 +152,7 @@ export const CartDrawer = ({
       setOrderSentSuccess(true);
       onClearCart();
     } catch (err) {
-      alert('Не удалось отправить заказ: ' + err.message);
+      setError(say('Заказ не отправлен: {n}', { n: err.message }));
     } finally {
       setIsSubmitting(false);
     }
@@ -163,7 +176,7 @@ export const CartDrawer = ({
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <span style={{ fontSize: '13px', color: 'var(--accent-gold)', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: '700' }}>
-              Экран для официанта • Стол №{table || '—'}
+              {say('Стол №{n}', { n: table || '—' })}
             </span>
             <button
               onClick={() => setShowWaiterScreen(false)}
@@ -182,7 +195,7 @@ export const CartDrawer = ({
           </div>
 
           <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', color: '#fff', marginBottom: '20px' }}>
-            Выбранные позиции
+            {say('Выбранные блюда')}
           </h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '55vh', overflowY: 'auto' }}>
@@ -202,7 +215,7 @@ export const CartDrawer = ({
                 </div>
                 {coursesEnabled && item.course && (
                   <div style={{ display: 'inline-block', marginTop: '6px', backgroundColor: 'rgba(212, 175, 55, 0.15)', border: '1px solid var(--accent-gold)', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', color: 'var(--accent-gold)', fontWeight: '600' }}>
-                    ⏱️ {item.course}
+                    {say(item.course)}
                   </div>
                 )}
                 {item.chosenOptions?.length > 0 && (
@@ -222,23 +235,23 @@ export const CartDrawer = ({
 
         <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.15)', paddingTop: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '14px', color: 'var(--text-muted)' }}>
-            <span>Стоимость блюд:</span>
+            <span>{say('Блюда')}</span>
             <span>{subtotal.toFixed(0)} {activeCurrency}</span>
           </div>
           {cartUI.show_service_charge !== false && serviceCharge > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', color: 'rgba(212, 175, 55, 0.9)' }}>
-              <span>Обслуживание ({serviceChargePercent}%):</span>
+              <span>{say('Обслуживание {n}%', { n: serviceChargePercent })}</span>
               <span>+{serviceCharge.toFixed(1)} {activeCurrency}</span>
             </div>
           )}
           {cartUI.show_tip_tiers !== false && tipAmount > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', color: '#4ade80' }}>
-              <span>Чаевые ({tipPercent}%):</span>
+              <span>{say('Чаевые {n}%', { n: tipPercent })}</span>
               <span>+{tipAmount.toFixed(1)} {activeCurrency}</span>
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0 12px', borderTop: '1px dashed rgba(255,255,255,0.1)', paddingTop: '8px' }}>
-            <span style={{ fontSize: '16px', fontWeight: '700', color: '#fff' }}>Итого к оплате:</span>
+            <span style={{ fontSize: '16px', fontWeight: '700', color: '#fff' }}>{say('Итого')}</span>
             <span style={{ fontSize: '28px', fontWeight: '800', color: 'var(--accent-gold)' }}>
               {grandTotal.toFixed(1)} {activeCurrency}
             </span>
@@ -257,7 +270,7 @@ export const CartDrawer = ({
               cursor: 'pointer'
             }}
           >
-            Закрыть экран
+            {say('Закрыть')}
           </button>
         </div>
       </div>
@@ -302,9 +315,9 @@ export const CartDrawer = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '24px', color: '#fff', margin: 0 }}>
-              {isRepeatOrder ? 'Дозаказ к столу' : 'Ваш заказ'}
+              {say('Ваш заказ')}
             </h2>
-            {isRepeatOrder && (
+            {isRepeatOrder && cartItems.length > 0 && (
               <span
                 style={{
                   background: 'rgba(212, 175, 55, 0.2)',
@@ -317,7 +330,7 @@ export const CartDrawer = ({
                   letterSpacing: '0.04em'
                 }}
               >
-                ДОЗАКАЗ
+                {say('Дозаказ')}
               </span>
             )}
           </div>
@@ -359,10 +372,10 @@ export const CartDrawer = ({
               <CheckCircle2 size={36} />
             </div>
             <h3 style={{ fontSize: '20px', color: '#fff', marginBottom: '8px' }}>
-              {sentAsRepeat ? 'Дозаказ отправлен на кухню!' : 'Заказ отправлен!'}
+              {say(sentAsRepeat ? 'Дозаказ отправлен' : 'Заказ отправлен')}
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '20px' }}>
-              Официант уже спешит к столу <strong style={{ color: 'var(--accent-gold)' }}>№{table}</strong> для подтверждения и передачи в цех.
+              {say('Стол №{n}. Состояние заказа видно здесь и по кнопке «Мой заказ».', { n: table })}
             </p>
 
             {cartUI.show_live_status_tracker !== false && (
@@ -381,117 +394,27 @@ export const CartDrawer = ({
                 cursor: 'pointer'
               }}
             >
-              Вернуться в меню
+              {say('Вернуться в меню')}
             </button>
           </div>
         ) : cartItems.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
             {canDeliver && delivery.token && <DeliveryStatus token={delivery.token} currency={activeCurrency} onClear={() => delivery.setToken(null)} />}
-            <p style={{ fontSize: '16px', color: '#fff', marginBottom: '6px' }}>В заказе пока пусто</p>
-            <p style={{ fontSize: '13px' }}>Листайте меню и нажимайте кнопку «В заказ» под понравившимися блюдами</p>
-            {isRepeatOrder && cartUI.show_live_status_tracker !== false && (
-              <div style={{ marginTop: '20px' }}>
-                <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />
-              </div>
-            )}
+            <p style={{ fontSize: '16px', color: '#fff', marginBottom: '6px' }}>{say(hasOrder ? 'Новых блюд нет' : 'В заказе пока пусто')}</p>
+            <p style={{ fontSize: '13px' }}>{say('Листайте меню и нажимайте «В заказ»')}</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '20px' }}>
+              {hasOrder && cartUI.show_live_status_tracker !== false && <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />}
+              <TableBill bill={bill} canSplit={cartUI.show_split_bill !== false}
+                onSplitByDishes={cartUI.show_smart_item_split !== false ? () => setSplitSource('bill') : null} />
+              {hasOrder && hasModule(MODULES.SERVICE_DISPATCH) && ui?.service_bar?.show_nps_rating !== false
+                && <VisitRating restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />}
+            </div>
           </div>
         ) : (
           <>
             {canDeliver && delivery.token && <DeliveryStatus token={delivery.token} currency={activeCurrency} onClear={() => delivery.setToken(null)} />}
             {canDeliver && delivery.kinds.length > 0 && <DeliverySwitch kinds={delivery.kinds} value={orderKind} onChange={setOrderKind} />}
-            {orderKind !== 'HALL' ? null : isTableFromQr && !isEditingTable ? (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  backgroundColor: 'rgba(212, 175, 55, 0.08)',
-                  borderRadius: '12px',
-                  padding: '10px 14px',
-                  marginBottom: '14px',
-                  border: '1px solid rgba(212, 175, 55, 0.25)'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <QrCode size={16} color="var(--accent-gold)" />
-                  <span style={{ fontSize: '13px', color: '#fff' }}>
-                    Стол: <strong style={{ color: 'var(--accent-gold)', fontSize: '15px' }}>№{table}</strong>
-                    <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginLeft: '6px' }}>
-                      (зафиксирован по QR)
-                    </span>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Вы действительно пересели за другой стол? Пожалуйста, меняйте номер только если сменили место.')) {
-                      setIsEditingTable(true);
-                    }
-                  }}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.08)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '8px',
-                    padding: '4px 10px',
-                    color: 'var(--text-muted)',
-                    fontSize: '11px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Изменить
-                </button>
-              </div>
-            ) : (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                  borderRadius: '12px',
-                  padding: '10px 14px',
-                  marginBottom: '14px',
-                  border: '1px solid rgba(255, 255, 255, 0.08)'
-                }}
-              >
-                <span style={{ fontSize: '13px', color: 'var(--accent-gold)', fontWeight: '600', whiteSpace: 'nowrap' }}>
-                  Номер стола:
-                </span>
-                <input
-                  type="text"
-                  placeholder="напр. 12 или VIP-1"
-                  value={table}
-                  onChange={(e) => setTable(e.target.value)}
-                  style={{
-                    flex: 1,
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#fff',
-                    fontSize: '14px',
-                    fontWeight: '700',
-                    outline: 'none'
-                  }}
-                />
-                {isEditingTable && (
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingTable(false)}
-                    style={{
-                      background: 'rgba(212, 175, 55, 0.15)',
-                      border: '1px solid var(--accent-gold)',
-                      borderRadius: '6px',
-                      padding: '3px 8px',
-                      color: 'var(--accent-gold)',
-                      fontSize: '11px',
-                      fontWeight: '600',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Готово
-                  </button>
-                )}
-              </div>
-            )}
+            {orderKind === 'HALL' && <div style={{ marginBottom: '14px' }}><TableField tableNumber={tableNumber} signature={tableSignature} table={table} onChange={setTable} availableTables={availableTables} /></div>}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '36vh', overflowY: 'auto', flexShrink: 0, marginBottom: '14px' }}>
               {cartItems.map((item, idx) => (
@@ -516,7 +439,7 @@ export const CartDrawer = ({
                       <button
                         type="button"
                         onClick={() => handleCycleCourse(idx)}
-                        title="Нажмите, чтобы переключить курс подачи"
+                        title={say('Сменить порядок подачи')}
                         style={{
                           marginTop: '4px',
                           display: 'inline-flex',
@@ -532,7 +455,7 @@ export const CartDrawer = ({
                           cursor: 'pointer'
                         }}
                       >
-                        <span>⏱️ {item.course || 'По готовности'}</span>
+                        <span>{say(item.course || 'По готовности кухни')}</span>
                         <span style={{ fontSize: '9px', opacity: 0.7 }}>⇄</span>
                       </button>
                     )}
@@ -550,8 +473,8 @@ export const CartDrawer = ({
                     <button
                       onClick={() => onUpdateQty(idx, -1)}
                       style={{
-                        width: '28px',
-                        height: '28px',
+                        width: '40px',
+                        height: '40px',
                         borderRadius: '8px',
                         background: 'rgba(255,255,255,0.08)',
                         border: 'none',
@@ -570,8 +493,8 @@ export const CartDrawer = ({
                     <button
                       onClick={() => onUpdateQty(idx, 1)}
                       style={{
-                        width: '28px',
-                        height: '28px',
+                        width: '40px',
+                        height: '40px',
                         borderRadius: '8px',
                         background: 'rgba(255,255,255,0.08)',
                         border: 'none',
@@ -596,7 +519,7 @@ export const CartDrawer = ({
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff' }}>
                         <Users size={14} color="var(--accent-gold)" />
-                        <span>Разделить чек:</span>
+                        <span>{say('Разделить на гостей')}</span>
                       </div>
                       <div style={{ display: 'flex', gap: '4px' }}>
                         {[1, 2, 3, 4, 5, 6].map((num) => (
@@ -609,9 +532,9 @@ export const CartDrawer = ({
                               color: splitCount === num ? '#09090b' : 'rgba(255, 255, 255, 0.8)',
                               border: 'none',
                               borderRadius: '6px',
-                              width: '26px',
-                              height: '26px',
-                              fontSize: '11px',
+                              width: '40px',
+                              height: '40px',
+                              fontSize: '14px',
                               fontWeight: '700',
                               cursor: 'pointer'
                             }}
@@ -624,16 +547,16 @@ export const CartDrawer = ({
 
                     {splitCount > 1 && (
                       <div style={{ fontSize: '11px', color: 'var(--accent-gold)', textAlign: 'right' }}>
-                        По {splitAmount.toFixed(0)} {activeCurrency} на каждого гостя (из {splitCount})
+                        {say('По {n} с каждого', { n: `${splitAmount.toFixed(2).replace(/\.00$/, '')} ${activeCurrency}` })}
                       </div>
                     )}
 
                     {cartUI.show_smart_item_split !== false && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
-                        <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.6)' }}>Позиционный расчет:</span>
+                        <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.6)' }}>{say('Кто что ел')}</span>
                         <button
                           type="button"
-                          onClick={() => setIsSmartSplitOpen(true)}
+                          onClick={() => setSplitSource('cart')}
                           style={{
                             background: 'rgba(212, 175, 55, 0.15)',
                             border: '1px solid var(--accent-gold)',
@@ -648,8 +571,7 @@ export const CartDrawer = ({
                             gap: '5px'
                           }}
                         >
-                          <Sparkles size={12} />
-                          <span>✨ По блюдам + Общий стол</span>
+                          <span>{say('Разделить по блюдам')}</span>
                         </button>
                       </div>
                     )}
@@ -660,7 +582,7 @@ export const CartDrawer = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: cartUI.show_split_bill !== false ? '4px' : '0', borderTop: cartUI.show_split_bill !== false ? '1px solid rgba(255, 255, 255, 0.05)' : 'none' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff' }}>
                       <Heart size={14} color="#f43f5e" />
-                      <span>Чаевые:</span>
+                      <span>{say('Чаевые')}</span>
                     </div>
                     <div style={{ display: 'flex', gap: '4px' }}>
                       {[
@@ -678,8 +600,9 @@ export const CartDrawer = ({
                             color: tipPercent === tTier.pct ? '#fda4af' : 'rgba(255, 255, 255, 0.8)',
                             border: tipPercent === tTier.pct ? '1px solid #f43f5e' : '1px solid rgba(255, 255, 255, 0.08)',
                             borderRadius: '6px',
-                            padding: '3px 8px',
-                            fontSize: '11px',
+                            minHeight: '40px',
+                            padding: '3px 12px',
+                            fontSize: '14px',
                             fontWeight: '600',
                             cursor: 'pointer'
                           }}
@@ -699,30 +622,31 @@ export const CartDrawer = ({
             ) : (
             <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
-                <span>{cartUI.wishlist_only_mode ? 'Выбранные блюда:' : 'Блюда:'}</span>
+                <span>{say('Блюда')}</span>
                 <span>{subtotal.toFixed(0)} {activeCurrency}</span>
               </div>
               {cartUI.show_service_charge !== false && serviceCharge > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: 'rgba(212, 175, 55, 0.9)' }}>
-                  <span>Обслуживание ({serviceChargePercent}%):</span>
+                  <span>{say('Обслуживание {n}%', { n: serviceChargePercent })}</span>
                   <span>+{serviceCharge.toFixed(1)} {activeCurrency}</span>
                 </div>
               )}
               {cartUI.show_tip_tiers !== false && tipAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#4ade80' }}>
-                  <span>Чаевые ({tipPercent}%):</span>
+                  <span>{say('Чаевые {n}%', { n: tipPercent })}</span>
                   <span>+{tipAmount.toFixed(1)} {activeCurrency}</span>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '2px 0 6px' }}>
                 <span style={{ fontSize: '14px', fontWeight: '600', color: '#fff' }}>
-                  {cartUI.wishlist_only_mode ? 'Предварительная сумма к заказу:' : 'Итого к оплате:'}
+                  {say('Итого')}
                 </span>
                 <span style={{ fontSize: '24px', fontWeight: '800', color: 'var(--accent-gold)' }}>
                   {grandTotal.toFixed(1)} {activeCurrency}
                 </span>
               </div>
 
+              {error && <p className="gs-note bad" role="alert">{error}</p>}
               {/* Режим витрины / черновика: если включен wishlist_only_mode, скрываем отправку и финансовые обязательства */}
               {!cartUI.wishlist_only_mode && (cartUI.show_waiter_screen_btn !== false || cartUI.allow_self_ordering !== false) && (
                 <div
@@ -748,14 +672,14 @@ export const CartDrawer = ({
                         cursor: 'pointer'
                       }}
                     >
-                      Показать официанту
+                      {say('Показать официанту')}
                     </button>
                   )}
 
                   {cartUI.allow_self_ordering !== false && (
                     <button
                       type="button"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || needsScan}
                       onClick={handleSendOrder}
                       style={{
                         background: 'var(--accent-gold-gradient)',
@@ -773,7 +697,7 @@ export const CartDrawer = ({
                       }}
                     >
                       <Send size={15} />
-                      <span>{isSubmitting ? 'Отправка...' : 'Отправить заказ'}</span>
+                      <span>{say(isSubmitting ? 'Отправляем…' : 'Отправить заказ')}</span>
                     </button>
                   )}
                 </div>
@@ -784,13 +708,16 @@ export const CartDrawer = ({
         )}
       </div>
 
-      {canFinance && isSmartSplitOpen && cartUI.show_smart_item_split !== false && (
+      {splitSource === 'bill' && bill && (
+        <SmartBillSplitModal cartItems={billAsCart(bill)} currency={bill.currency} serviceChargePercent={0} tipPercent={0} onClose={() => setSplitSource(null)} />
+      )}
+      {canFinance && splitSource === 'cart' && cartUI.show_smart_item_split !== false && (
         <SmartBillSplitModal
           cartItems={cartItems}
           currency={activeCurrency}
           serviceChargePercent={cartUI.show_service_charge !== false ? serviceChargePercent : 0}
           tipPercent={cartUI.show_tip_tiers !== false ? tipPercent : 0}
-          onClose={() => setIsSmartSplitOpen(false)}
+          onClose={() => setSplitSource(null)}
         />
       )}
     </div>

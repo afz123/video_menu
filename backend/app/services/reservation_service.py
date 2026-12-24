@@ -148,6 +148,20 @@ class ReservationService:
         return slots
 
     @classmethod
+    async def is_table_free(cls, db: AsyncSession, table: DiningTable, date_str: str, start_time: str, end_time: str,
+                            except_id: Optional[int] = None) -> bool:
+        """Свободен ли стол. До конца транзакции запрещает занять его другой бронью."""
+        if db.bind and "postgresql" in db.bind.dialect.name:
+            await db.execute(select(DiningTable.id).where(DiningTable.id == table.id).with_for_update())
+            await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lh))").params(
+                lh=f"res_lock_{table.restaurant_id}_{table.id}_{date_str}"))
+        booked = (await db.execute(select(TableReservation.start_time, TableReservation.end_time).where(
+            TableReservation.table_id == table.id, TableReservation.id != (except_id or 0),
+            TableReservation.reservation_date == date_str,
+            TableReservation.status.in_(["PENDING", "CONFIRMED", "SEATED"])))).all()
+        return not any(cls.overlaps((start_time, end_time), (b.start_time, b.end_time)) for b in booked)
+
+    @classmethod
     async def assign_table_for_booking(
         cls,
         db: AsyncSession,

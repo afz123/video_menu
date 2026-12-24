@@ -1,8 +1,9 @@
 import logging
 import asyncio
 from datetime import datetime, timedelta
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
@@ -55,6 +56,18 @@ def guests_number(value: Any) -> int:
     if not 1 <= count <= MAX_GUESTS:
         raise HTTPException(status_code=400, detail=f"Число гостей — от 1 до {MAX_GUESTS}")
     return count
+
+
+def clock_of(day: str, start: str) -> tuple[str, str]:
+    """Дата и время в виде «2026-01-05» и «09:00»: дальше они сравниваются как текст."""
+    try:
+        return datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d"), datetime.strptime(start, "%H:%M").strftime("%H:%M")
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Некорректный формат даты или времени")
+
+
+def shifted(start: str, minutes: int) -> str:
+    return (datetime.strptime(start, "%H:%M") + timedelta(minutes=minutes)).strftime("%H:%M")
 
 
 @router.get("/zones")
@@ -355,8 +368,70 @@ async def create_reservation(
         "duration_minutes": turnover_minutes,
         "table_number": assigned_table.table_number if assigned_table else None,
         "zone_name": zone_name,
-        "message": "Стол успешно забронирован! Ожидайте звонка или сообщения от хостес."
+        "reservation_status": reservation.status,
+        "message": "Заявка принята. Ресторан подтвердит бронь."
     }
+
+
+class HostBooking(BaseModel):
+    """Бронь, которую заводит хостес: по звонку или для гостя у входа."""
+    guest_name: str = Field(min_length=1, max_length=128)
+    guest_phone: str = Field("", max_length=32)
+    guests_count: int = Field(2, ge=1, le=MAX_GUESTS)
+    reservation_date: str
+    start_time: str
+    duration_minutes: Optional[int] = Field(None, ge=30, le=720)
+    table_id: Optional[int] = None
+    source: Literal["PHONE_CALL", "WALK_IN"] = "PHONE_CALL"
+    guest_wishes: Optional[str] = Field(None, max_length=1000)
+    admin_notes: Optional[str] = Field(None, max_length=1000)
+
+
+@router.post("/admin")
+async def host_booking(restaurant_slug: str, data: HostBooking, current_admin=Depends(get_current_admin),
+                       db: AsyncSession = Depends(get_db)):
+    """
+    Пределы для гостей здесь не действуют: хостес сажает и вне сетки времени, и за стол меньше по вместимости.
+    Одно правило остаётся: один стол — одна бронь на это время.
+    """
+    restaurant = await get_restaurant_by_slug(restaurant_slug, db)
+    check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_reservations")
+    require_module(restaurant, ModuleAccess.RESERVATIONS)
+    phone, name = data.guest_phone.strip(), data.guest_name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Укажите имя гостя")
+    if data.source == "PHONE_CALL" and len(phone) < 6:
+        raise HTTPException(status_code=400, detail="Укажите телефон гостя")
+    day, start = clock_of(data.reservation_date, data.start_time)
+    if day < (await restaurant_now(db, restaurant.id)).strftime("%Y-%m-%d"):
+        raise HTTPException(status_code=400, detail="Эта дата уже прошла")
+    minutes = data.duration_minutes or ReservationService.get_turnover_duration(data.guests_count)
+    end = shifted(start, minutes)
+    async with get_reservation_lock():
+        if data.table_id is not None:
+            table = await db.get(DiningTable, data.table_id)
+            if not table or table.restaurant_id != restaurant.id:
+                raise HTTPException(status_code=404, detail="Стол не найден")
+            if not await ReservationService.is_table_free(db, table, day, start, end):
+                raise HTTPException(status_code=409, detail=f"Стол {table.table_number} в это время занят другой бронью")
+        else:
+            table = await ReservationService.assign_table_for_booking(db, restaurant.id, day, start, end, data.guests_count)
+            if table is None:
+                raise HTTPException(status_code=409, detail="Подходящего свободного стола нет. Выберите стол сами или другое время.")
+        row = TableReservation(
+            booking_code=ReservationService.generate_booking_code(), restaurant_id=restaurant.id, table_id=table.id,
+            zone_id=table.zone_id, guest_name=name, guest_phone=phone, guests_count=data.guests_count,
+            reservation_date=day, start_time=start, end_time=end, duration_minutes=minutes, source=data.source,
+            guest_wishes=(data.guest_wishes or "").strip() or None, admin_notes=(data.admin_notes or "").strip() or None,
+            status="SEATED" if data.source == "WALK_IN" else "CONFIRMED")
+        db.add(row)
+        if phone and module_enabled(restaurant, ModuleAccess.LOYALTY):
+            await lock_operations(db, restaurant.id)
+            await remember(db, restaurant.id, phone, name)
+        await db.commit()
+    return {"id": row.id, "booking_code": row.booking_code, "table_number": table.table_number,
+            "start_time": start, "end_time": end, "status": row.status}
 
 
 @router.get("/admin/list")
@@ -438,26 +513,35 @@ async def update_reservation_status(
     check_restaurant_access(current_admin, bk.restaurant_id)
     check_permission(current_admin, "manage_reservations")
 
-    new_status = payload.get("status")
+    new_status, active = payload.get("status"), ("PENDING", "CONFIRMED", "SEATED")
+    # Отменённая бронь стол не держала: пока её возвращают, его могли отдать другим
+    reopened = new_status in active and bk.status not in active
     allowed_statuses = ["PENDING", "CONFIRMED", "SEATED", "COMPLETED", "CANCELLED", "NO_SHOW"]
     if new_status:
         if new_status not in allowed_statuses:
             raise HTTPException(status_code=400, detail=f"Недопустимый статус: {new_status}")
         bk.status = new_status
 
-    if payload.get("table_id") is not None:
-        table = await db.get(DiningTable, payload["table_id"])
+    # Перенос и смена стола — одна проверка: стол должен быть свободен в новое время
+    moved = {key: payload[key] for key in ("reservation_date", "start_time", "guests_count") if payload.get(key) is not None}
+    if moved:
+        bk.guests_count = guests_number(moved.get("guests_count", bk.guests_count))
+        bk.reservation_date, bk.start_time = clock_of(moved.get("reservation_date", bk.reservation_date),
+                                                      moved.get("start_time", bk.start_time))
+        bk.duration_minutes = ReservationService.get_turnover_duration(bk.guests_count)
+        bk.end_time = shifted(bk.start_time, bk.duration_minutes)
+    table_id = payload["table_id"] if payload.get("table_id") is not None else bk.table_id if moved or reopened else None
+    if table_id is not None:
+        table = await db.get(DiningTable, table_id)
         if not table or table.restaurant_id != bk.restaurant_id:
             raise HTTPException(status_code=404, detail="Стол не найден")
-        busy = (await db.execute(select(TableReservation.start_time, TableReservation.end_time).where(
-            TableReservation.table_id == table.id, TableReservation.id != bk.id,
-            TableReservation.reservation_date == bk.reservation_date,
-            TableReservation.status.in_(["PENDING", "CONFIRMED", "SEATED"])))).all()
-        if any(ReservationService.overlaps((bk.start_time, bk.end_time), (b.start_time, b.end_time)) for b in busy):
-            raise HTTPException(status_code=409, detail=f"Стол {table.table_number} в это время занят другой бронью")
-        bk.table_id, bk.zone_id = table.id, table.zone_id
+        async with get_reservation_lock():
+            if not await ReservationService.is_table_free(db, table, bk.reservation_date, bk.start_time, bk.end_time, bk.id):
+                raise HTTPException(status_code=409, detail=f"Стол {table.table_number} в это время занят другой бронью")
+            bk.table_id, bk.zone_id = table.id, table.zone_id
+            await db.commit()
     if payload.get("admin_notes") is not None:
-        bk.admin_notes = payload["admin_notes"]
+        bk.admin_notes = str(payload["admin_notes"])[:1000]
 
     await db.commit()
     await db.refresh(bk)

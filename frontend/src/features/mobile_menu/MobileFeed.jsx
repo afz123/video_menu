@@ -11,6 +11,12 @@ import { useModules, MODULES } from '../../context/ModuleContext';
 import { useVideoPreload } from '../../hooks/useVideoPreload';
 import { menuService } from '../../services/menuService';
 import { pairingPrice } from './orderStatus';
+import { SearchSheet } from './SearchSheet';
+import { MyBooking } from './MyBooking';
+import { GuestSheet } from './GuestSheet';
+import { TableField } from './TableField';
+import { useTableBill } from './TableBill';
+import { hasBadge, isServedNow, refreshCart, venueTime } from './menuRules';
 import { WifiOff } from 'lucide-react';
 
 export const MobileFeed = ({ restaurantData }) => {
@@ -28,7 +34,20 @@ export const MobileFeed = ({ restaurantData }) => {
   const [isGlobalSoundOn, setIsGlobalSoundOn] = useState(false);
   const [isBookingOpen, setIsBookingOpen] = useState(false);
   const containerRef = useRef(null);
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
+  const [sheet, setSheet] = useState(null); // search | table | booking
+  const [draftTable, setDraftTable] = useState('');
+  const [cartNotice, setCartNotice] = useState(null);
+
+  // Раздел открывается и закрывается по часам, пока гость листает меню
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const time = venueTime(restaurantData?.restaurant?.utc_offset_minutes, now);
+  const servedHours = (category) => (ui?.header?.apply_category_schedule === false || isServedNow(category, time)
+    ? null : `${category.schedule_start}–${category.schedule_end}`);
 
   const toggleGlobalSound = () => {
     setIsGlobalSoundOn((prev) => !prev);
@@ -67,6 +86,8 @@ export const MobileFeed = ({ restaurantData }) => {
       const params = new URLSearchParams(window.location.search);
       const urlTable = params.get('table');
       if (urlTable) {
+        // Новый QR без подписи не должен унаследовать подпись прошлого стола
+        if (urlTable !== sessionStorage.getItem(tableStorageKey) && !params.get('sign') && !params.get('token')) sessionStorage.removeItem(tableSignStorageKey);
         sessionStorage.setItem(tableStorageKey, urlTable);
         return urlTable;
       }
@@ -133,7 +154,7 @@ export const MobileFeed = ({ restaurantData }) => {
   const allDishes = activeCategory ? activeCategory.dishes : [];
   const dishes = badgeFilter === 'ALL'
     ? allDishes
-    : allDishes.filter((d) => (d.badges || []).some((b) => b.toLowerCase().includes(badgeFilter.toLowerCase())));
+    : allDishes.filter((d) => hasBadge(d, badgeFilter));
 
   // Preload next video in feed
   const nextVideo = dishes[currentSlideIndex + 1]?.media?.video_mobile;
@@ -159,12 +180,6 @@ export const MobileFeed = ({ restaurantData }) => {
     isProgrammaticScrollRef.current = true;
     setActiveCategoryId(catId);
     setCurrentSlideIndex(0);
-    // Preserve global dietary/lifestyle preferences (Halal, Vegan, etc.) across categories
-    const GLOBAL_DIETARY_KEYWORDS = ['халяль', 'halal', 'веган', 'vegan', 'постное', 'вегетариан', 'без глютена', 'gluten'];
-    const isGlobalDietary = badgeFilter !== 'ALL' && GLOBAL_DIETARY_KEYWORDS.some((kw) => badgeFilter.toLowerCase().includes(kw));
-    if (!isGlobalDietary) {
-      setBadgeFilter('ALL');
-    }
     setIsDetailExpanded(false);
     if (containerRef.current) {
       containerRef.current.scrollTo({ top: 0, behavior: 'auto' });
@@ -180,6 +195,12 @@ export const MobileFeed = ({ restaurantData }) => {
     }
     isProgrammaticScrollRef.current = true;
     setBadgeFilter(badgeId);
+    // Фильтр действует на всё меню: если в этом разделе такого нет, открываем первый, где есть
+    const fits = (c) => (c.dishes || []).some((d) => hasBadge(d, badgeId));
+    if (activeCategory && !fits(activeCategory)) {
+      const next = categories.find(fits);
+      if (next) setActiveCategoryId(next.id);
+    }
     setCurrentSlideIndex(0);
     setIsDetailExpanded(false);
     if (containerRef.current) {
@@ -189,6 +210,45 @@ export const MobileFeed = ({ restaurantData }) => {
       isProgrammaticScrollRef.current = false;
     }, 150);
   };
+
+  const pickedDishRef = useRef(null);
+  const handlePickDish = (categoryId, dishId) => {
+    pickedDishRef.current = dishId;
+    setBadgeFilter('ALL');
+    setActiveCategoryId(categoryId);
+    setSheet(null);
+  };
+  useEffect(() => {
+    if (sheet || pickedDishRef.current === null || !containerRef.current) return;
+    const index = dishes.findIndex((d) => d.id === pickedDishRef.current);
+    pickedDishRef.current = null;
+    if (index < 0) return;
+    isProgrammaticScrollRef.current = true;
+    containerRef.current.scrollTo({ top: index * containerRef.current.clientHeight, behavior: 'auto' });
+    setCurrentSlideIndex(index);
+    setTimeout(() => { isProgrammaticScrollRef.current = false; }, 150);
+  }, [sheet, dishes]);
+
+  // Меню обновилось с сервера: цены и стоп-лист в сохранённой корзине могли устареть
+  useEffect(() => {
+    if (!categories.length) return;
+    const fresh = refreshCart(cartItems, categories);
+    const names = (list) => list.map((name) => t(name)).join(', ');
+    if (!fresh.removed.length && !fresh.repriced.length) return;
+    setCartItems(fresh.items);
+    setCartNotice([
+      fresh.removed.length && say('Убрали из заказа, сейчас не подают: {n}.', { n: names(fresh.removed) }),
+      fresh.repriced.length && say('Изменилась цена: {n}.', { n: names(fresh.repriced) })
+    ].filter(Boolean).join(' '));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories]);
+
+  const guestOrderedKey = `guest_ordered_${restaurantSlug}`;
+  const [hasOrdered, setHasOrdered] = useState(() => Boolean(sessionStorage.getItem(guestOrderedKey)));
+  const bill = useTableBill(restaurantSlug, {
+    enabled: hasModule(MODULES.POS) && ui?.cart?.show_table_bill !== false && Boolean(tableSignature || hasOrdered),
+    table: tableNumber, token: tableSignature, sessionId: guestSessionId
+  });
 
   // Add to cart handler: if dish has modifiers, open modal; otherwise add directly
   const handleInitiateAddToCart = (dish) => {
@@ -333,7 +393,7 @@ export const MobileFeed = ({ restaurantData }) => {
           }}
         >
           <WifiOff size={13} />
-          <span>Офлайн-режим: отображается сохранённая версия меню</span>
+          <span>{say('Нет связи. Показываем сохранённое меню.')}</span>
         </div>
       )}
 
@@ -347,20 +407,9 @@ export const MobileFeed = ({ restaurantData }) => {
         onSelectBadgeFilter={handleSelectBadgeFilter}
         tableNumber={tableNumber}
         onOpenBooking={(canBook && ui?.header?.show_table_booking_btn !== false) ? () => setIsBookingOpen(true) : null}
-        onChangeTable={() => {
-          if (tableSignature) {
-            alert('Номер стола верифицирован по оригинальному QR-коду и зафиксирован для защиты от ошибок.');
-            return;
-          }
-          const newTbl = window.prompt('Укажите номер вашего стола (например: 12 или VIP-1):', tableNumber || '');
-          if (newTbl && newTbl.trim()) {
-            const trimmed = newTbl.trim();
-            setTableNumber(trimmed);
-            setTableSignature('');
-            sessionStorage.setItem(tableStorageKey, trimmed);
-            sessionStorage.removeItem(tableSignStorageKey);
-          }
-        }}
+        onOpenMyBooking={canBook && ui?.header?.show_my_booking !== false ? () => setSheet('booking') : null}
+        onOpenSearch={() => setSheet('search')}
+        onChangeTable={() => { setDraftTable(tableNumber || ''); setSheet('table'); }}
       />
 
       {/* Vertical Reels Container */}
@@ -384,6 +433,7 @@ export const MobileFeed = ({ restaurantData }) => {
                   onAddToCart={(canOrder && card.show_add_to_cart_btn !== false) ? handleInitiateAddToCart : null}
                   onAddPairingToCart={(canOrder && card.show_add_to_cart_btn !== false) ? handleAddPairingToCart : null}
                   onDetailsToggle={setIsDetailExpanded}
+                  servedHours={servedHours(activeCategory)}
                 />
               </section>
             );
@@ -403,10 +453,10 @@ export const MobileFeed = ({ restaurantData }) => {
           }}
         >
           <p style={{ fontSize: '18px', color: 'var(--text-main)', marginBottom: '8px' }}>
-            В этой категории пока нет блюд
+            {say('В этом разделе пока нет блюд')}
           </p>
           <p style={{ fontSize: '14px' }}>
-            Пожалуйста, выберите другой раздел в верхнем меню
+            {say('Выберите другой раздел вверху')}
           </p>
         </div>
       )}
@@ -477,6 +527,8 @@ export const MobileFeed = ({ restaurantData }) => {
           canOrder={canOrder}
           cartCount={canOrder ? cartItems.reduce((acc, i) => acc + (i.quantity || 1), 0) : 0}
           hidden={isDetailExpanded}
+          hasOrder={hasOrdered || Boolean(bill)}
+          bill={bill}
           callTypesEnabled={canDispatch ? (restaurantData.restaurant?.call_types_enabled || ['waiter', 'bill', 'sommelier', 'hookah', 'admin']) : []}
           availableTables={restaurantData.restaurant?.available_tables || []}
           onOpenCart={canOrder ? () => setIsCartOpen(true) : null}
@@ -503,12 +555,31 @@ export const MobileFeed = ({ restaurantData }) => {
           restaurantSlug={restaurantSlug}
           currency={restaurantData.restaurant?.currency || 'TJS'}
           serviceChargePercent={restaurantData.restaurant?.service_charge_percent ?? 10}
-          onClose={() => setIsCartOpen(false)}
+          onClose={() => { setIsCartOpen(false); setHasOrdered(Boolean(sessionStorage.getItem(guestOrderedKey))); }}
+          availableTables={restaurantData.restaurant?.available_tables || []}
+          hasOrder={hasOrdered || Boolean(bill)}
+          bill={bill}
           onUpdateQty={handleUpdateQty}
           onUpdateItemCourse={handleUpdateItemCourse}
           onClearCart={handleClearCart}
           onSetTableNumber={handleSetTable}
         />
+      )}
+
+      {cartNotice && (
+        <div role="status" style={{ position: 'fixed', left: '14px', right: '14px', bottom: 'calc(84px + env(safe-area-inset-bottom))', zIndex: 90, display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', borderRadius: '14px', border: '1px solid var(--accent-gold)', background: '#121217', color: 'var(--text-main)', fontSize: '14px' }}>
+          <span style={{ flex: 1 }}>{cartNotice}</span>
+          <button type="button" className="gs-chip" onClick={() => setCartNotice(null)}>{say('Понятно')}</button>
+        </div>
+      )}
+
+      {sheet === 'search' && <SearchSheet categories={categories} onPick={handlePickDish} onClose={() => setSheet(null)} />}
+      {sheet === 'booking' && <MyBooking slug={restaurantSlug} onClose={() => setSheet(null)} />}
+      {sheet === 'table' && (
+        <GuestSheet title={say('Ваш стол')} onClose={() => setSheet(null)}>
+          <TableField tableNumber={tableNumber} signature={tableSignature} table={draftTable} onChange={setDraftTable} availableTables={restaurantData.restaurant?.available_tables || []} />
+          <button type="button" className="gs-btn main" disabled={!draftTable.trim()} onClick={() => { handleSetTable(draftTable.trim()); setSheet(null); }}>{say('Готово')}</button>
+        </GuestSheet>
       )}
 
       {/* Online Table Booking Modal */}

@@ -137,7 +137,11 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_team_tab', label: 'График и зарплата', desc: 'Смены, табель, премии, выплаты и чаевые' },
         { key: 'show_audit_tab', label: 'Журнал действий', desc: 'Кто делал скидки, отмены, возвраты, менял цены и права' },
         { key: 'show_guests_tab', label: 'Гости и бонусы', desc: 'База гостей и правила бонусов' },
-        { key: 'show_delivery_tab', label: 'Доставка', desc: 'Заказы на доставку и самовывоз' }
+        { key: 'show_delivery_tab', label: 'Доставка', desc: 'Заказы на доставку и самовывоз' },
+        { key: 'show_my_work_tab', label: 'Моя смена', desc: 'Сотрудник видит свой график, начисления и чаевые' },
+        { key: 'allow_self_clock', label: 'Отметка прихода самим сотрудником', desc: 'Кнопки «Пришёл» и «Ушёл» на странице «Моя смена»' },
+        { key: 'sound_new_requests', label: 'Звук новых вызовов и броней', desc: 'Звонок в админке, когда гость зовёт, заказывает или бронирует' },
+        { key: 'show_launch_steps', label: 'Что осталось настроить', desc: 'Список шагов запуска в «Обзоре»' }
       ]
     },
     {
@@ -151,7 +155,10 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_categories_drawer', label: 'Кнопка меню «Разделы»', desc: 'Нижнее меню быстрого выбора категории' },
         { key: 'show_category_pills', label: 'Горизонтальные табы категорий', desc: 'Кнопки быстрого переключения разделов' },
         { key: 'show_dietary_chips', label: 'Быстрые фильтры («Хиты», «Острое»)', desc: 'Чипсы для моментальной фильтрации' },
-        { key: 'show_table_booking_btn', label: 'Кнопка бронирования в меню («Разделы»)', desc: 'Позволяет гостям бронировать стол онлайн прямо из каталога' }
+        { key: 'show_table_booking_btn', label: 'Кнопка бронирования в меню («Разделы»)', desc: 'Позволяет гостям бронировать стол онлайн прямо из каталога' },
+        { key: 'show_my_booking', label: 'Моя бронь', desc: 'Гость видит состояние своей брони и может её отменить' },
+        { key: 'show_search', label: 'Поиск по меню', desc: 'Поиск блюда по названию и продуктам, отбор без аллергенов' },
+        { key: 'apply_category_schedule', label: 'Часы подачи разделов', desc: 'Завтраки и ланчи нельзя заказать вне указанных часов' }
       ]
     },
     {
@@ -218,6 +225,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_live_status_tracker', label: 'Состояние заказа', desc: 'Принят, готовится, подаётся' },
         { key: 'show_split_bill', label: 'Деление счёта поровну', desc: 'Разделение суммы между гостями на 1–6 персон' },
         { key: 'show_delivery_btn', label: 'Доставка и самовывоз в корзине', desc: 'Гость оформляет заказ без стола. Нужны модули доставки и кассы' },
+        { key: 'show_table_bill', label: 'Счёт стола на телефоне', desc: 'Гость видит общий счёт из кассы: блюда, скидку, сбор и бонусы' },
         { key: 'show_smart_item_split', label: 'Деление счёта по блюдам', desc: 'Позволяет отметить личные блюда и разделить общие позиции' },
       ]
     },
