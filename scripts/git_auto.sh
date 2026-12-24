@@ -12,6 +12,10 @@ exec 9>"$GITDIR/git_auto.lock"
 flock -w 120 9 || die "уже выполняется другой запуск"
 
 git config core.hooksPath .githooks
+# Без credential helper push из неинтерактивной сессии не авторизуется: берём вход из gh
+if [ -z "$(git config --get-urlmatch credential.helper https://github.com || true)" ] && gh auth status -h github.com >/dev/null 2>&1; then
+  git config --local credential.https://github.com.helper '!gh auth git-credential'
+fi
 BRANCH="$(git symbolic-ref --quiet --short HEAD)" || die "HEAD не на ветке"
 for s in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD; do
   [ -e "$GITDIR/$s" ] && die "не завершена операция git ($s)"
