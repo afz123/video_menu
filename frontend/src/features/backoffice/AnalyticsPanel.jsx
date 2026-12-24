@@ -5,6 +5,7 @@ import { Button, DataTable, Field, Input, Note, Panel, Select, Stat, Switcher, T
 import { Bars } from './charts';
 import { DeepView } from './DeepViews';
 import { saveBlob } from './export';
+import { ReportBuilder } from './ReportBuilder';
 import { changePercent, formatDateTime, formatMoney, formatNumber, formatPercent, parseAmount } from './format';
 
 const SEVERITY = {
@@ -84,11 +85,12 @@ export const AnalyticsPanel = ({ slug, can = () => true, ui = {}, restaurantName
       {control}
       <div className="bo-row bo-between">
       <Switcher value={view} onChange={setView} items={[{ id: 'summary', label: 'Сводка' }, { id: 'menu', label: 'Меню' }, deep && { id: 'hall', label: 'Зал и гости' },
-        deep && { id: 'stock', label: 'Расход сырья' }, { id: 'team', label: 'Команда и кухня' }, can('manage_settings') && { id: 'settings', label: 'Параметры' }].filter(Boolean)} />
+        deep && { id: 'stock', label: 'Расход сырья' }, { id: 'team', label: 'Команда и кухня' }, ui.show_report_builder !== false && { id: 'own', label: 'Свой отчёт' }, can('manage_settings') && { id: 'settings', label: 'Параметры' }].filter(Boolean)} />
       {ui.show_export_all !== false && <Button disabled={busy} onClick={exportAll}>{busy ? 'Собираем файл…' : 'Скачать все отчёты, Excel'}</Button>}
       </div>
       <Note error={error} note={note} />
       {deep && ['hall', 'stock'].includes(view) && <DeepView key={view} part={view} svc={svc} from={from} to={to} />}
+      {view === 'own' && <ReportBuilder svc={svc} from={from} to={to} />}
       {view === 'settings' && <SettingsForm svc={svc} onSaved={reload} />}
       {data && view === 'summary' && <>
         <div className="bo-stats">

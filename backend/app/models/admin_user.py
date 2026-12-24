@@ -15,3 +15,11 @@ class AdminUser(Base):
     sessions_from = Column(DateTime, nullable=True)  # смена пароля: более ранние входы недействительны
     created_at = Column(DateTime, default=datetime.utcnow)
 
+
+class RevokedToken(Base):
+    """Входы, из которых сотрудник вышел. Запись нужна, пока токен не истёк сам."""
+    __tablename__ = "revoked_tokens"
+
+    jti = Column(String(64), primary_key=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+

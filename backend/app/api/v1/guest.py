@@ -2,7 +2,7 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Dict, List, Optional, Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from app.models.operations import LoyaltyGuest, SalesOrder, SalesOrderItem
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
+from app.services import table_cart
 from app.services.operations import orders as order_service
 from app.services.operations.common import ZERO, money, restaurant_now
 from app.services.operations.guests import phone_key, program
@@ -34,6 +35,24 @@ class FeedbackIn(BaseModel):
     guest_session_id: str = Field(min_length=MIN_SESSION_KEY, max_length=128)
     score: int = Field(ge=1, le=5)
     comment: Optional[str] = Field(None, max_length=500)
+
+
+class CartLine(BaseModel):
+    uid: str = Field(min_length=8, max_length=64)
+    dish_id: Union[int, str]
+    name: str = Field(max_length=256)
+    quantity: int = Field(ge=1, le=order_service.MAX_LINE_QUANTITY)
+    price: float = Field(ge=0, le=99999999, allow_inf_nan=False)
+    course: Optional[str] = Field(None, max_length=64)
+    comment: Optional[str] = Field(None, max_length=500)
+    chosen_options: List[Dict[str, Any]] = Field([], max_length=40)
+
+
+class TableCartIn(BaseModel):
+    table: str = Field(min_length=1, max_length=32)
+    token: str = Field(min_length=1, max_length=64)
+    guest_session_id: str = Field(min_length=MIN_SESSION_KEY, max_length=64)
+    items: List[CartLine] = Field([], max_length=50)
 
 
 class BookingKey(BaseModel):
@@ -97,6 +116,21 @@ async def bill_json(db: AsyncSession, restaurant: Restaurant, order: SalesOrder)
             "subtotal": order.subtotal, "discount_amount": order.discount_amount, "service_percent": order.service_percent,
             "service_amount": order.service_amount, "tip_amount": order.tip_amount, "bonus_amount": order.bonus_amount,
             "total": order.total, "bonus": bonus}
+
+
+@router.put("/{slug}/table-cart")
+async def share_table_cart(slug: str, data: TableCartIn, request: Request, db: AsyncSession = Depends(get_db)):
+    """Что выбирают за столом. Доступ только по подписи QR-кода: по одному номеру чужой стол не увидеть."""
+    restaurant = await restaurant_of(slug, db)
+    require_module(restaurant, ModuleAccess.ORDERING)
+    if not flag(restaurant, "cart", "show_table_cart"):
+        raise HTTPException(status_code=403, detail="Общая корзина выключена рестораном")
+    rate_limit.limit(f"cart:{rate_limit.client_address(request)}", rate_limit.ADDRESS_POLLS, rate_limit.GUEST_WINDOW,
+                     "Слишком много запросов подряд")
+    table = data.table.strip()
+    if not verify_table_signature(restaurant.id, table, data.token):
+        raise HTTPException(status_code=403, detail="Отсканируйте QR-код на столе")
+    return await table_cart.sync(db, restaurant, table, data.guest_session_id, [line.model_dump() for line in data.items])
 
 
 @router.post("/{slug}/feedback")

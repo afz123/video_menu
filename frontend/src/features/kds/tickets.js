@@ -37,5 +37,35 @@ export const cookingSummary = (orders) => {
   return [...totals].map(([name, quantity]) => ({ name, quantity })).sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name, 'ru'));
 };
 
+const courseNumber = (item) => Number(/Курс\s*(\d+)/i.exec(item.course || '')?.[1]) || null;
+const MIN_WAIT = 2; // меньше двух минут ждать незачем
+
+/**
+ * Темп стола: сколько блюд готово, кого ждём и когда начинать каждое, чтобы стол получил всё вместе.
+ * minutes — сколько готовится блюдо по техкарте. Без этого числа совета нет: догадка хуже молчания.
+ */
+export const tablePace = (orders, order, minutes = {}, elapsed = 0) => {
+  const table = order.is_table === false ? [order] : orders.filter((o) => o.is_table !== false && o.table_number === order.table_number);
+  const lines = table.flatMap((o) => (o.cart_items || []).filter((i) => i.status !== 'CANCELLED'));
+  const left = lines.filter((i) => !isDone(i));
+  const waiting = new Map();
+  left.forEach((i) => waiting.set(itemDepartment(i), (waiting.get(itemDepartment(i)) || 0) + 1));
+  const first = left.filter(courseNumber).sort((a, b) => courseNumber(a) - courseNumber(b))[0];
+  const own = (order.cart_items || []).filter((i) => i.status !== 'CANCELLED');
+  const cook = (item) => Number(minutes[dishId(item)]) || null;
+  const hint = (item) => {
+    if (isDone(item)) return null;
+    if (first && courseNumber(item) > courseNumber(first)) return { after: first.course };
+    if (!cook(item)) return null;
+    const together = own.filter((i) => !isDone(i) && (i.course || '') === (item.course || ''));
+    const later = Math.max(...together.map((i) => cook(i) || 0)) - cook(item);
+    // Следующий курс начинают не от заказа, а когда повар решит: подсказываем только разницу
+    if (own.some((i) => courseNumber(i) && courseNumber(i) < courseNumber(item))) return later >= MIN_WAIT ? { later } : null;
+    const wait = Math.round(later - elapsed);
+    return wait >= MIN_WAIT ? { wait } : null;
+  };
+  return { total: lines.length, ready: lines.length - left.length, waiting: [...waiting].sort((a, b) => b[1] - a[1]), hint };
+};
+
 /** Есть ли тикеты, которых не было. known = null — экран только открыли, звонить не о чем. */
 export const hasNewTickets = (known, orders) => known !== null && orders.some((o) => !known.has(o.id));

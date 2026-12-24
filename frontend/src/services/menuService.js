@@ -132,6 +132,7 @@ export const menuService = {
     api.get(`/restaurants/${slug}/guest-orders?guest_session_id=${encodeURIComponent(sessionId)}`),
   getTableBill: (slug, { table, token = '', sessionId = '' }) =>
     api.get(`/guest/${slug}/table-bill?${new URLSearchParams({ table, token, guest_session_id: sessionId })}`),
+  syncTableCart: (slug, data) => api.put(`/guest/${slug}/table-cart`, data),
   rateVisit: (slug, data) => api.post(`/guest/${slug}/feedback`, data),
   findBooking: (slug, data) => api.post(`/guest/${slug}/booking`, data),
   cancelBooking: (slug, data) => api.post(`/guest/${slug}/booking/cancel`, data),

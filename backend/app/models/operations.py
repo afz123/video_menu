@@ -624,6 +624,35 @@ class UsageCounter(Base):
     count = Column(Integer, nullable=False, default=0)
 
 
+class TableCart(Base):
+    """Черновик заказа с одного телефона: его видят остальные гости стола. Логика — services/table_cart.py."""
+    __tablename__ = "table_carts"
+    __table_args__ = (UniqueConstraint("restaurant_id", "guest_session_id", name="uq_table_cart_session"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    guest_session_id = Column(String(64), nullable=False)
+    table_number = Column(String(32), nullable=False, index=True)
+    items = Column(JSON, nullable=False, default=list)             # строки, как их прислал телефон
+    view = Column(JSON, nullable=False, default=list)              # они же по ценам меню, для других телефонов
+    sent = Column(JSON, nullable=False, default=dict)              # {uid строки: {"quantity": 1, "by_me": true}}
+    request_ids = Column(JSON, nullable=False, default=list)       # заказы стола, в которые вошли блюда этого гостя
+    seen_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class SavedReport(Base):
+    """Отчёт, который владелец собрал в конструкторе: разбивки и показатели."""
+    __tablename__ = "saved_reports"
+    __table_args__ = (UniqueConstraint("restaurant_id", "name", name="uq_saved_report_name"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    name = Column(String(80), nullable=False)
+    dimensions = Column(JSON, nullable=False)
+    metrics = Column(JSON, nullable=False)
+    created_by = Column(String(64), nullable=True)
+
+
 class ReportSettings(Base):
     """Отчёты и срочные оповещения в Telegram. Чат отдельный: цифры не должны попасть в чат официантов."""
     __tablename__ = "report_settings"

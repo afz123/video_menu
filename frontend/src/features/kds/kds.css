@@ -22,3 +22,6 @@
 .kds-summary { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-bottom: 1px solid #1f2330; overflow-x: auto; flex-shrink: 0; font-size: 15px; color: #94a3b8; }
 .kds-summary span { flex: none; background: #1a1d2c; border-radius: 10px; padding: 6px 12px; color: #fff; }
 .kds-summary b { color: #d4af37; }
+.kds-pace { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 18px; border-bottom: 1px solid #262b3d; font-size: 14px; color: #94a3b8; }
+.kds-pace b { color: #fff; font-weight: 600; }
+.kds-hint { margin-top: 4px; font-size: 14px; font-weight: 600; color: #60a5fa; }

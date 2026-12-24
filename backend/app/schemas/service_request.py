@@ -13,6 +13,7 @@ class ServiceRequestCreate(BaseModel):
     cart_items: Optional[List[Dict[str, Any]]] = Field([], max_length=100)
     nps_score: Optional[int] = Field(None, ge=1, le=5)
     split_type: Optional[str] = None
+    whole_table: bool = False      # отправить и то, что выбрали остальные телефоны стола
     tip_percent: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
     tip_amount: Optional[float] = Field(None, ge=0, le=99999999, allow_inf_nan=False)
 

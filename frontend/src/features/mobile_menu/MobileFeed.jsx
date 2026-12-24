@@ -16,6 +16,8 @@ import { MyBooking } from './MyBooking';
 import { GuestSheet } from './GuestSheet';
 import { TableField } from './TableField';
 import { useTableBill } from './TableBill';
+import { useTableCart } from './TableCart';
+import { applySent, orderLine, withUids } from './tableCart';
 import { hasBadge, isServedNow, refreshCart, venueTime } from './menuRules';
 import { WifiOff } from 'lucide-react';
 
@@ -248,6 +250,23 @@ export const MobileFeed = ({ restaurantData }) => {
   const bill = useTableBill(restaurantSlug, {
     enabled: hasModule(MODULES.POS) && ui?.cart?.show_table_bill !== false && Boolean(tableSignature || hasOrdered),
     table: tableNumber, token: tableSignature, sessionId: guestSessionId
+  });
+
+  useEffect(() => {
+    if (cartItems.some((i) => !i.uid)) setCartItems(withUids);
+  }, [cartItems]);
+  const tableOthers = useTableCart(restaurantSlug, {
+    enabled: canOrder && ui?.cart?.show_table_cart !== false,
+    table: tableNumber, token: tableSignature, sessionId: guestSessionId, active: isCartOpen,
+    lines: cartItems.filter((i) => i.uid && i.dish).map((i) => orderLine(i, t(i.dish.name))),
+    onSent: (sent) => {
+      const { byTable } = applySent(cartItems, sent);
+      setCartItems((prev) => applySent(prev, sent).items);
+      if (!byTable.length) return;
+      sessionStorage.setItem(guestOrderedKey, 'true');
+      setHasOrdered(true);
+      setCartNotice(say('Заказали вместе со столом: {n}.', { n: byTable.map((name) => t(name)).join(', ') }));
+    }
   });
 
   // Add to cart handler: if dish has modifiers, open modal; otherwise add directly
@@ -559,6 +578,7 @@ export const MobileFeed = ({ restaurantData }) => {
           availableTables={restaurantData.restaurant?.available_tables || []}
           hasOrder={hasOrdered || Boolean(bill)}
           bill={bill}
+          tableOthers={tableOthers}
           onUpdateQty={handleUpdateQty}
           onUpdateItemCourse={handleUpdateItemCourse}
           onClearCart={handleClearCart}

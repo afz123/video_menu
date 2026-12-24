@@ -11,6 +11,8 @@ import { DeliveryCheckout, DeliveryStatus, DeliverySwitch, useDelivery } from '.
 import { SmartBillSplitModal } from './SmartBillSplitModal';
 import { TableField } from './TableField';
 import { TableBill } from './TableBill';
+import { TableCartOthers, othersTotal } from './TableCart';
+import { orderLine } from './tableCart';
 import { VisitRating } from './VisitRating';
 import { tableMode, tokenForTable } from './menuRules';
 
@@ -42,7 +44,8 @@ export const CartDrawer = ({
   onSetTableNumber,
   availableTables = [],
   bill = null,
-  hasOrder = false
+  hasOrder = false,
+  tableOthers = []
 }) => {
   const { t, say } = useLanguage();
   const { hasModule } = useModules();
@@ -68,6 +71,7 @@ export const CartDrawer = ({
   const [tipPercent, setTipPercent] = useState(0); // чаевые добровольные: гость выбирает сам
   const [splitSource, setSplitSource] = useState(null); // cart — набранные блюда, bill — счёт стола
   const [, forceUpdate] = useState(0);
+  const [wholeTable, setWholeTable] = useState(false);
 
   useEffect(() => {
     if (tableNumber) {
@@ -78,9 +82,14 @@ export const CartDrawer = ({
   const isRepeatOrder = typeof window !== 'undefined' && Boolean(sessionStorage.getItem('guest_ordered_' + (restaurantSlug || 'menu')));
   const activeCurrency = currency || cartItems[0]?.dish?.currency || 'TJS';
 
-  const subtotal = cartItems.reduce((acc, item) => {
+  const ownSubtotal = cartItems.reduce((acc, item) => {
     return acc + (Number(item.totalPrice) || 0) * (item.quantity || 1);
   }, 0);
+  // За весь стол заказывают только по подписи этого стола: с другим номером сервер откажет
+  const canSendWhole = tableOthers.length > 0 && orderKind === 'HALL' && !cartUI.wishlist_only_mode && cartUI.allow_self_ordering !== false
+    && Boolean(tokenForTable(table, tableNumber, tableSignature));
+  const whole = canSendWhole && wholeTable;
+  const subtotal = ownSubtotal + (whole ? othersTotal(tableOthers) : 0);
 
   const serviceCharge = (canFinance && cartUI.show_service_charge !== false) ? subtotal * (Number(serviceChargePercent) / 100) : 0;
   const tipAmount = (canFinance && cartUI.show_tip_tiers !== false && tipPercent > 0) ? (subtotal * tipPercent / 100) : 0;
@@ -128,17 +137,13 @@ export const CartDrawer = ({
         request_type: isRepeatOrder ? 'repeat_order' : 'order',
         guest_comment: orderComment + splitComment,
         tip_percent: (canFinance && cartUI.show_tip_tiers !== false) ? tipPercent : undefined,
-        tip_amount: (canFinance && cartUI.show_tip_tiers !== false) ? tipAmount : undefined,
+        // Сосед мог изменить свой выбор за секунду до отправки: чаевые со всего стола считает сервер по проценту
+        tip_amount: (canFinance && cartUI.show_tip_tiers !== false && !whole) ? tipAmount : undefined,
+        whole_table: whole || undefined,
         cart_items: cartItems.map((item) => ({
-          dish_id: item.dish.id,
+          ...orderLine(item, t(item.dish.name)),
           id: item.dish.id,
-          name: t(item.dish.name),
-          quantity: item.quantity || 1,
-          price: item.totalPrice,
-          currency: item.dish.currency || activeCurrency,
-          course: item.course || 'По готовности кухни',
-          chosen_options: item.chosenOptions || [],
-          comment: item.comment || ''
+          currency: item.dish.currency || activeCurrency
         }))
       };
       await menuService.createServiceRequest(restaurantSlug, { ...order, client_key: sendKey.current.of(order) });
@@ -403,6 +408,7 @@ export const CartDrawer = ({
             <p style={{ fontSize: '16px', color: '#fff', marginBottom: '6px' }}>{say(hasOrder ? 'Новых блюд нет' : 'В заказе пока пусто')}</p>
             <p style={{ fontSize: '13px' }}>{say('Листайте меню и нажимайте «В заказ»')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '20px' }}>
+              <TableCartOthers others={tableOthers} currency={activeCurrency} />
               {hasOrder && cartUI.show_live_status_tracker !== false && <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />}
               <TableBill bill={bill} canSplit={cartUI.show_split_bill !== false}
                 onSplitByDishes={cartUI.show_smart_item_split !== false ? () => setSplitSource('bill') : null} />
@@ -511,6 +517,8 @@ export const CartDrawer = ({
                 </div>
               ))}
             </div>
+
+            {orderKind === 'HALL' && <TableCartOthers others={tableOthers} currency={activeCurrency} whole={whole} onWhole={canSendWhole ? setWholeTable : null} />}
 
             {orderKind === 'HALL' && canFinance && !cartUI.wishlist_only_mode && ((cartUI.show_split_bill !== false) || (cartUI.show_tip_tiers !== false)) && (
               <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.02)', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', border: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -697,7 +705,7 @@ export const CartDrawer = ({
                       }}
                     >
                       <Send size={15} />
-                      <span>{say(isSubmitting ? 'Отправляем…' : 'Отправить заказ')}</span>
+                      <span>{say(isSubmitting ? 'Отправляем…' : whole ? 'Отправить заказ стола' : 'Отправить заказ')}</span>
                     </button>
                   )}
                 </div>

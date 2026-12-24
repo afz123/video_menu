@@ -34,6 +34,7 @@ from app.models.reservation import DiningTable
 from app.models.operations import BackofficeSettings, DishProduction, Ingredient, RecipeLine, UsageCounter
 from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse, TelegramSettingsResponse
 from sqlalchemy import text
+from app.services import table_cart
 from app.services.telegram_service import TelegramService, is_table
 from app.schemas.service_request import (
     KitchenStatusUpdate,
@@ -566,7 +567,7 @@ async def create_service_request(
 
     is_order = data.request_type in ("order", "repeat_order") and bool(data.cart_items)
     use_pos = is_order and order_service.module_enabled(restaurant, ModuleAccess.POS)
-    if use_pos or data.client_key:
+    if use_pos or data.client_key or data.whole_table:
         # Общий порядок блокировок «учёт, затем блюда» — такой же, как при оплате счёта
         await lock_operations(db, restaurant.id)
     if data.client_key:
@@ -576,13 +577,19 @@ async def create_service_request(
         if sent:
             return sent
 
+    cart, taken = data.cart_items or [], []
+    if is_order:
+        if data.whole_table and (not data.table_token or cart_cfg.get("show_table_cart") is False):
+            raise HTTPException(status_code=403, detail="Заказ всего стола отправляют после скана QR-кода на столе")
+        cart, taken = await table_cart.collect(db, restaurant.id, normalized_table, data.guest_session_id, cart, data.whole_table)
+
     # Завтрак вечером кухня не приготовит, даже если гость открыл меню утром
     if is_order and (ui_cfg.get("header") or {}).get("apply_category_schedule") is not False:
-        await refuse_closed_categories(db, restaurant, data.cart_items)
+        await refuse_closed_categories(db, restaurant, cart)
 
     # Stop-list validation with row-level locking (P0: 1.2 Race Condition fix)
     if data.request_type in ("order", "repeat_order") and data.cart_items:
-        dish_ids = [dish_id for dish_id, is_pairing in map(order_service.cart_ref, data.cart_items) if dish_id and not is_pairing]
+        dish_ids = [dish_id for dish_id, is_pairing in map(order_service.cart_ref, cart) if dish_id and not is_pairing]
         if dish_ids:
             query = select(Dish).where(
                 Dish.restaurant_id == restaurant.id,
@@ -607,7 +614,7 @@ async def create_service_request(
                 )
 
     # Цены и названия берутся из меню, а не из запроса гостя, даже когда модуль кассы выключен
-    priced_cart = await order_service.price_cart(db, restaurant, data.cart_items or [])
+    priced_cart = await order_service.price_cart(db, restaurant, cart)
     cart_items = order_service.public_cart(priced_cart)
     subtotal = float(sum(line["_price"] * line["quantity"] for line in priced_cart))
 
@@ -636,7 +643,7 @@ async def create_service_request(
         guest_session_id=data.guest_session_id,
         table_signature=data.table_token,
         client_key=data.client_key,
-        guest_comment=data.guest_comment,
+        guest_comment="; ".join(filter(None, [data.guest_comment, f"Заказ стола с телефонов: {len(taken) + 1}" if taken else None])) or None,
         cart_items=cart_items,
         subtotal_amount=round(subtotal, 2),
         service_charge_amount=round(svc_charge, 2),
@@ -648,8 +655,10 @@ async def create_service_request(
         status="PENDING"
     )
     db.add(req)
-    if use_pos:
+    if use_pos or taken:
         await db.flush()
+        table_cart.remember_request(taken, req.id)
+    if use_pos:
         await order_service.add_ticket(db, restaurant, req, priced_cart, "QR")
     await db.commit()
     await db.refresh(req)
@@ -728,8 +737,10 @@ async def guest_orders(slug: str, guest_session_id: str, db: AsyncSession = Depe
     require_module(restaurant, ModuleAccess.ORDERING)
     if len(guest_session_id) < 12:
         return []
+    shared = await table_cart.request_ids(db, restaurant.id, guest_session_id)
     rows = (await db.execute(select(ServiceRequest).where(
-        ServiceRequest.restaurant_id == restaurant.id, ServiceRequest.guest_session_id == guest_session_id,
+        ServiceRequest.restaurant_id == restaurant.id,
+        (ServiceRequest.guest_session_id == guest_session_id) | ServiceRequest.id.in_(shared),
         ServiceRequest.request_type.in_(["order", "repeat_order"]),
         ServiceRequest.created_at >= datetime.utcnow() - timedelta(days=1)
     ).order_by(ServiceRequest.id.desc()).limit(10))).scalars().all()
@@ -935,14 +946,19 @@ async def get_kds_orders(
     res = await db.execute(query)
     orders = res.scalars().all()
     # Только чтение: опрос экрана кухни не должен создавать настройки учёта
-    stations = (await db.execute(select(BackofficeSettings.kitchen_stations).where(
+    cfg = (await db.execute(select(BackofficeSettings).where(
         BackofficeSettings.restaurant_id == restaurant.id))).scalar_one_or_none()
+    dish_ids = {i["dish_id"] for o in orders for i in o.cart_items or [] if isinstance(i, dict) and isinstance(i.get("dish_id"), int)}
+    norms = (await db.execute(select(DishProduction.dish_id, DishProduction.cook_minutes).join(Dish, Dish.id == DishProduction.dish_id).where(
+        Dish.restaurant_id == restaurant.id, DishProduction.dish_id.in_(dish_ids), DishProduction.cook_minutes.isnot(None)))).all() if dish_ids else []
 
     return {
         "kds_enabled": True,
         "restaurant_name": restaurant.name,
         "kds_config": kds_cfg,
-        "stations": stations or [],
+        "stations": (cfg.kitchen_stations if cfg else None) or [],
+        # Сколько готовится блюдо: по этому экран считает, когда начинать, чтобы стол получил всё вместе
+        "cook_minutes": {str(dish_id): minutes for dish_id, minutes in norms},
         "has_recipes": module_enabled(restaurant, ModuleAccess.INVENTORY),
         "orders": [
             {

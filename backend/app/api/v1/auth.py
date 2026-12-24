@@ -17,6 +17,7 @@ from app.core.security import (
     create_admin_token,
     decode_admin_token,
     revoke_admin_token,
+    is_revoked,
     is_valid_token,
     get_current_admin,
     hash_password,
@@ -153,9 +154,9 @@ async def admin_login(data: LoginRequest, request: Request, db: AsyncSession = D
 
 
 @router.post("/verify")
-async def verify_token(req: Optional[VerifyTokenRequest] = None):
+async def verify_token(req: Optional[VerifyTokenRequest] = None, db: AsyncSession = Depends(get_db)):
     token = req.token if req else None
-    if token and is_valid_token(token):
+    if token and is_valid_token(token) and not await is_revoked(db, token):
         return {"valid": True}
     return {"valid": False}
 
@@ -200,9 +201,9 @@ async def change_admin_password(
 
 
 @router.post("/logout")
-async def admin_logout(req: Optional[VerifyTokenRequest] = None):
+async def admin_logout(req: Optional[VerifyTokenRequest] = None, db: AsyncSession = Depends(get_db)):
     if req and req.token:
-        revoke_admin_token(req.token)
+        await revoke_admin_token(db, req.token)
     return {"status": "logged_out"}
 
 
