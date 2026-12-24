@@ -124,6 +124,7 @@ export const menuService = {
     api.post(`/restaurants/${slug}/service-requests/close-shift`),
   clearServiceRequests: (slug, scope = 'all') =>
     api.delete(`/restaurants/${slug}/service-requests/clear-all?scope=${scope}`),
+  getTelegramSettings: (slug) => api.get(`/restaurants/${slug}/telegram-settings`),
   testTelegram: (slug) => api.post(`/restaurants/${slug}/test-telegram`),
   getTableSignature: (slug, table) => 
     api.get(`/restaurants/${slug}/table-signature?table=${encodeURIComponent(table)}`),

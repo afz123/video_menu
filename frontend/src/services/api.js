@@ -33,7 +33,9 @@ async function request(endpoint, options = {}) {
           : JSON.stringify(errorJson.detail);
       }
     } catch (_) {}
-    throw new Error(errorDetail);
+    const error = new Error(errorDetail);
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
