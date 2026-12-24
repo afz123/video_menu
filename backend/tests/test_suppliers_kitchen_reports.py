@@ -175,6 +175,16 @@ async def test_kitchen_board_and_recipe_for_cook(shop):
     assert (await shop.client.get(f"{url}/board", headers=cook)).json()["has_stock"] is False
 
 
+@pytest.mark.asyncio
+async def test_expired_and_expiring_are_separate_alerts(shop):
+    old, soon, supplier = await shop.ingredient("Сыр"), await shop.ingredient("Зелень"), await shop.supplier()
+    for item, day in ((old, -2), (soon, 2)):
+        await shop.post("/documents", {"doc_type": "RECEIPT", "supplier_id": supplier, "lines": [
+            {"ingredient_id": item, "quantity": 1, "price": 10, "expires_at": str(TODAY + timedelta(days=day))}]})
+    alerts = {a["text"]: a["severity"] for a in (await shop.get(f"/overview?date_from={TODAY}&date_to={TODAY}"))["attention"]}
+    assert alerts["Вышел срок годности: Сыр"] == "critical" and alerts["Истекает срок годности: Зелень"] == "warning"
+
+
 # ---------------------------------------------------------------- Telegram
 
 @pytest.mark.asyncio
@@ -223,7 +233,11 @@ async def test_urgent_alert_is_not_repeated_until_resolved(shop, sent):
     first = await check()
     assert any("Говядина" in text for text in first) and sent
     assert await check() == []
+    lamb = await shop.ingredient("Баранина", min_stock=5)
+    assert any("Баранина" in text for text in await check())
     supplier = await shop.supplier(payment_terms_days=10)
+    await shop.receive(supplier, lamb, 50, 10)
+    assert await check() == []   # одну проблему решили — про вторую второй раз не пишем
     await shop.receive(supplier, beef, 50, 10)
     assert await check() == []
     await shop.post("/documents", {"doc_type": "WRITEOFF", "reason": "Испортилось", "lines": [{"ingredient_id": beef, "quantity": 50}]})
@@ -258,6 +272,12 @@ async def test_bot_commands_only_answer_known_chats(shop, sent):
     assert "<code>999</code>" in await say("/start", 999)
     assert await say("/report", 999) == "" and await say("привет", 555) == ""
     assert "Меню" in await say("/report@shop_bot", 555) and "Кухня" in await say("/report", 777)
+
+
+def test_numbers_are_readable():
+    assert reports.show(10775, "money", "TJS") == "10 775 TJS" and reports.show(12.5, "percent", "") == "12,5%"
+    assert "🔴" in reports.change({"value": 30, "previous": 20, "kind": "percent", "better": "down"})
+    assert reports.readable("Упала на 88.9% <b>") == "Упала на 88,9% &lt;b&gt;"
 
 
 def test_long_report_is_split():

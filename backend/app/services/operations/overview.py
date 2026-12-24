@@ -26,7 +26,7 @@ from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
 from app.services.operations import analytics, delivery, stock, suppliers, team
 from app.services.operations.common import (
-    ZERO, business_date, iso, local_hour, money, period_bounds, restaurant_now,
+    ZERO, business_date, human, iso, local_hour, money, period_bounds, restaurant_now,
 )
 from app.services.operations.orders import localized, open_shift, service_percent
 
@@ -97,9 +97,9 @@ class Report:
         """better: up — рост хорошо, down — рост плохо. Без него изменение показывается нейтрально."""
         self.metrics.append({"label": label, "value": value, "kind": kind, "previous": previous, "better": better})
 
-    def alert(self, severity: str, text: str, action: str = "", live: bool = True):
+    def alert(self, severity: str, text: str, action: str = "", live: bool = True, items: Any = ()):
         """live — проблема прямо сейчас: о ней стоит написать в Telegram, не дожидаясь утреннего отчёта."""
-        self.alerts.append({"severity": severity, "text": text, "action": action, "live": live})
+        self.alerts.append({"severity": severity, "text": text, "action": action, "live": live, "items": [str(i) for i in items]})
 
     def step(self, title: str, done: Any):
         self.setup.append({"title": title, "done": bool(done)})
@@ -285,7 +285,7 @@ async def _service_dispatch(s: Scope) -> Report:
     r.metric("Ждут сейчас", len(waiting))
     if late:
         r.alert("critical", f"Без ответа дольше {RESPONSE_NORM_MINUTES} мин: столы {listing(sorted({c.table_number for c in late}))}",
-                "Подойдите к гостям и закройте вызовы")
+                "Подойдите к гостям и закройте вызовы", items={c.table_number for c in late})
     low = [c for c in calls if c.nps_score and c.nps_score <= 3]
     if low:
         r.alert("warning", f"Оценок 3 и ниже: {len(low)} из {len(scores)}", "Прочитайте отзывы и свяжитесь с гостями")
@@ -383,10 +383,11 @@ async def _reservations(s: Scope) -> Report:
     if waiting:
         soon = any(x.reservation_date == today for x in waiting)
         r.alert("critical" if soon else "warning", f"Броней без подтверждения: {len(waiting)}{', есть на сегодня' if soon else ''}",
-                "Позвоните гостям и подтвердите")
+                "Позвоните гостям и подтвердите", items=[x.id for x in waiting])
     homeless = [x for x in upcoming if x.table_id is None]
     if homeless:
-        r.alert("critical", f"Брони без стола: {listing([x.booking_code for x in homeless])}", "Назначьте стол во вкладке бронирования")
+        r.alert("critical", f"Брони без стола: {listing([x.booking_code for x in homeless])}", "Назначьте стол во вкладке бронирования",
+                items=[x.booking_code for x in homeless])
     forgotten = [x for x in rows if x.status in ("PENDING", "CONFIRMED") and x.reservation_date < today]
     if forgotten:
         r.alert("info", f"Прошедших броней без отметки: {len(forgotten)}", "Отметьте, пришли ли гости: иначе доля неявок неверна")
@@ -452,7 +453,7 @@ async def _kds(s: Scope) -> Report:
              share(sum(m > norm for _, m in before), len(before)), "down")
     r.metric("Готовится сейчас", len(queue))
     if stuck:
-        r.alert("critical", f"Ждут дольше {norm} мин: {listing([o.table_number for o in stuck])}", "Проверьте экран кухни")
+        r.alert("critical", f"Ждут дольше {norm} мин: {listing([o.table_number for o in stuck])}", "Проверьте экран кухни", items=[o.id for o in stuck])
     r.step("Кухня отмечает готовность на экране", done or before)
     by_day: dict[date, list] = defaultdict(list)
     by_hour: dict[int, list] = defaultdict(list)
@@ -485,7 +486,7 @@ async def _pos(s: Scope) -> Report:
     stale = [o for o in opened if minutes(o.opened_at, s.now) > STALE_BILL_HOURS * 60]
     if stale:
         r.alert("warning", f"Открыты дольше {STALE_BILL_HOURS} ч: {listing([o.table_number for o in stale])}, на сумму "
-                           f"{sum((o.total for o in stale), ZERO)} {s.restaurant.currency}", "Закройте или отмените счета")
+                           f"{human(sum((o.total for o in stale), ZERO))} {s.restaurant.currency}", "Закройте или отмените счета")
     shift = await open_shift(s.db, s.rid)
     if shift and minutes(shift.opened_at, s.now) > 24 * 60:
         r.alert("warning", "Кассовая смена открыта больше суток", "Пересчитайте наличные и закройте смену")
@@ -536,14 +537,16 @@ async def _inventory(s: Scope) -> Report:
             [[f"{p['name']}, {p['unit']}", p["stock"], p["days_left"], p["suggested"], p["amount"], p["supplier"] or "Не указан"] for p in plan[:TABLE_LIMIT]])
     today = business_date(s.cfg, s.now)
     spoiling = await stock.expiring(s.db, s.rid, today, s.cfg.expiry_alert_days)
-    if spoiling:
-        gone = any(x["days_left"] < 0 for x in spoiling)
-        r.alert("critical" if gone else "warning", f"{'Вышел' if gone else 'Истекает'} срок годности: {listing([x['name'] for x in spoiling])}",
-                "Спишите просроченное, остальное используйте первым")
+    gone = sorted({x["name"] for x in spoiling if x["days_left"] < 0})
+    ending = sorted({x["name"] for x in spoiling if x["days_left"] >= 0})
+    if gone:
+        r.alert("critical", f"Вышел срок годности: {listing(gone)}", "Проверьте и спишите", items=gone)
+    if ending:
+        r.alert("warning", f"Истекает срок годности: {listing(ending)}", "Используйте первым", items=ending)
     # Просрочку оплаты и рост цен уже показывают подсказки аналитики
     supplier_alerts = [a for a in await suppliers.alerts(s.db, s.restaurant, s.cfg) if a["kind"] not in ("overdue", "price")]
     for a in supplier_alerts:
-        r.alert(a["severity"], f"{a['supplier']}: {a['text']}", a["action"])
+        r.alert(a["severity"], f"{a['supplier']}: {a['text']}", a["action"], items=a["items"])
     r.table("Истекает срок годности", [("Товар", "text"), ("Количество", "number"), ("Годен до", "date"), ("Сумма", "money")],
             [[f"{x['name']}, {x['unit']}", x["quantity"], x["expires_at"].isoformat(), x["amount"]] for x in spoiling[:TABLE_LIMIT]])
     r.table("Поставщики", [("Поставщик", "text"), ("Поставлено", "money"), ("Приёмок", "number"), ("В срок", "percent"), ("Брак", "percent"), ("Долг", "money")],
@@ -584,7 +587,7 @@ async def _finance(s: Scope) -> Report:
     r.metric("Денег на счетах", sum((a["balance"] for a in accounts), ZERO), "money")
     r.metric("Долг поставщикам", sum((x["debt"] for x in debts if x["debt"] > 0), ZERO), "money")
     if pnl["revenue"] and pnl["net_profit"] < 0:
-        r.alert("critical", f"Убыток за период: {-pnl['net_profit']} {s.restaurant.currency}", "Посмотрите крупнейшие расходы и фудкост", live=False)
+        r.alert("critical", f"Убыток за период: {human(-pnl['net_profit'])} {s.restaurant.currency}", "Посмотрите крупнейшие расходы и фудкост", live=False)
     minus = [a["name"] for a in accounts if a["balance"] < 0]
     if minus:
         r.alert("warning", f"Отрицательный остаток: {listing(minus)}", "Проверьте начальный остаток и пропущенные поступления")
@@ -725,7 +728,8 @@ async def _delivery(s: Scope) -> Report:
         d.restaurant_id == s.rid, d.status.in_(["NEW", "DONE"])))).all()
     waiting = [x for x, _ in active if x.status == "NEW" and minutes(x.created_at, s.now) > DELIVERY_ANSWER_MINUTES]
     if waiting:
-        r.alert("critical", f"Ждут подтверждения дольше {DELIVERY_ANSWER_MINUTES} мин: {len(waiting)}", "Позвоните гостю и подтвердите заказ")
+        r.alert("critical", f"Ждут подтверждения дольше {DELIVERY_ANSWER_MINUTES} мин: {len(waiting)}", "Позвоните гостю и подтвердите заказ",
+                items=[x.id for x in waiting])
     unpaid = [x for x, bill in active if x.status == "DONE" and bill == "OPEN"]
     if unpaid:
         r.alert("warning", f"Вручены, но не оплачены в кассе: {listing([f'№{x.id}' for x in unpaid])}", "Примите деньги у курьера и закройте счёт")
@@ -767,7 +771,7 @@ async def overview(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSett
         for i in insights:
             if INSIGHT_MODULE.get(i["area"]) == module and i["severity"] in ("critical", "warning"):
                 # Выручка и фудкост за неполный день ни о чём не говорят: это в отчёт, а не в срочные
-                report.alert(i["severity"], i["title"], i["action"], live=i["area"] not in ("Продажи", "Себестоимость"))
+                report.alert(i["severity"], i["title"], i["action"], live=i["area"] not in ("Продажи", "Себестоимость"), items=i["items"])
         report.alerts.sort(key=lambda a: SEVERITY_RANK[a["severity"]])
         urgent = any(a["severity"] != "info" for a in report.alerts)
         status = "attention" if urgent else "setup" if any(not x["done"] for x in report.setup) else "ok"

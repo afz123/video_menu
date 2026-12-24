@@ -287,6 +287,7 @@ export const CartDrawer = ({
           boxShadow: '0 -10px 40px rgba(0, 0, 0, 0.9)',
           animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
           maxHeight: '92vh',
+          overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column'
         }}
@@ -486,7 +487,7 @@ export const CartDrawer = ({
               </div>
             )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '36vh', overflowY: 'auto', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '36vh', overflowY: 'auto', flexShrink: 0, marginBottom: '14px' }}>
               {cartItems.map((item, idx) => (
                 <div
                   key={idx}
@@ -505,7 +506,7 @@ export const CartDrawer = ({
                     <div style={{ fontSize: '14px', fontWeight: '600', color: '#fff' }}>
                       {t(item.dish.name)}
                     </div>
-                    {coursesEnabled && !cartUI.wishlist_only_mode && (
+                    {coursesEnabled && orderKind === 'HALL' && !cartUI.wishlist_only_mode && (
                       <button
                         type="button"
                         onClick={() => handleCycleCourse(idx)}

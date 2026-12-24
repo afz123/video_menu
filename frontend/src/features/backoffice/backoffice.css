@@ -61,7 +61,7 @@
 .bo-total { display: flex; justify-content: space-between; font-size: 14px; padding: 3px 0; color: var(--text-muted); }
 .bo-total.main { font-size: 20px; font-weight: 700; color: var(--text-main); padding-top: 10px; }
 
-.bo-insight { display: flex; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--glass-border-subtle); }
+.bo-insight { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--glass-border-subtle); }
 .bo-insight:first-of-type { border-top: 0; }
 .bo-insight p { font-weight: 600; margin: 4px 0; }
 

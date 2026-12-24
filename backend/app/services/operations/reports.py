@@ -4,6 +4,7 @@
 Цифры те же, что во вкладке «Обзор»: сообщение собирается из того же отчёта, поэтому разойтись они не могут.
 """
 import logging
+import re
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.operations import BackofficeSettings, CashShift, ReportSettings, SalesOrder
 from app.models.restaurant import Restaurant
 from app.services.operations import kitchen
-from app.services.operations.common import ZERO, business_date, get_settings, restaurant_now
+from app.services.operations.common import ZERO, business_date, get_settings, human, restaurant_now
 from app.services.operations.overview import average, minutes, overview
 from app.services.telegram_service import TelegramService, sanitize_tg
 
@@ -27,17 +28,12 @@ WEEKDAYS = ("понедельник", "вторник", "среда", "четв�
 ICONS = {"critical": "🔴", "warning": "🟡", "info": "⚪"}
 
 
-def _plain(value: Any, digits: int = 0) -> str:
-    text = f"{float(value):,.{digits}f}"
-    return (text.rstrip("0").rstrip(".") if "." in text else text).replace(",", " ").replace(".", ",")
-
-
 def show(value: Any, kind: str, currency: str) -> str:
     if value is None:
         return "—"
-    return {"money": lambda: f"{_plain(value, 2)} {currency}", "percent": lambda: f"{_plain(value, 1)}%",
-            "minutes": lambda: f"{_plain(value, 1)} мин", "rating": lambda: f"{_plain(value, 1)} из 5",
-            "number": lambda: _plain(value, 1)}.get(kind, lambda: str(value))()
+    return {"money": lambda: f"{human(value, 2)} {currency}", "percent": lambda: f"{human(value, 1)}%",
+            "minutes": lambda: f"{human(value, 1)} мин", "rating": lambda: f"{human(value, 1)} из 5",
+            "number": lambda: human(value, 1)}.get(kind, lambda: str(value))()
 
 
 def change(metric: dict) -> str:
@@ -55,8 +51,21 @@ def change(metric: dict) -> str:
     if abs(diff) < 0.1:
         return ""
     good = metric["better"] and (diff > 0) == (metric["better"] == "up")
-    mark = "🟢" if good else "🔻" if metric["better"] else ""
-    return f" ({'+' if diff > 0 else '−'}{_plain(abs(diff), 1)}{unit}{f' {mark}' if mark else ''})"
+    mark = "🟢" if good else "🔴" if metric["better"] else ""
+    return f" ({'+' if diff > 0 else '−'}{human(abs(diff), 1)}{unit}{f' {mark}' if mark else ''})"
+
+
+def readable(text: str) -> str:
+    return sanitize_tg(re.sub(r"(\d)\.(\d+)(?=%| мин)", r"\1,\2", text))
+
+
+def alert_keys(alert: dict) -> set[str]:
+    """
+    Из чего состоит проблема. Сравниваем по составу, а не по тексту: когда один из трёх товаров привезли,
+    повторять сообщение об остальных двух незачем.
+    """
+    head = re.sub(r"\d+", "#", alert["text"].split(":")[0] if alert["items"] else alert["text"])
+    return {f"{alert['module']}|{head}|{item}" for item in (alert["items"] or [""])}
 
 
 def day_title(day: date) -> str:
@@ -85,7 +94,7 @@ def digest(report: dict, name: str, title: str, skip: list, footer: str) -> list
     attention = [a for a in report["attention"] if a["module"] not in skip]
     if attention:
         blocks.append("<b>Требует внимания</b>\n" + "\n".join(
-            f"{ICONS[a['severity']]} {sanitize_tg(a['module_title'])}: {sanitize_tg(a['text'])}. {sanitize_tg(a['action'])}" for a in attention[:12])
+            f"{ICONS[a['severity']]} {sanitize_tg(a['module_title'])}: {readable(a['text']).rstrip('.')}. {readable(a['action'])}" for a in attention[:12])
             + (f"\nи ещё {len(attention) - 12}, полный список в панели" if len(attention) > 12 else ""))
     else:
         blocks.append("🟢 Срочных дел нет")
@@ -121,14 +130,14 @@ async def kitchen_digest(db: AsyncSession, restaurant: Restaurant, cfg: Backoffi
         return f"<b>{title}</b>\n" + "\n".join(f"• {sanitize_tg(r)}" for r in rows[:25]) if rows else None
 
     def amount(value, unit):
-        return f"{_plain(value, 2)} {unit}"
+        return f"{human(value, 2)} {unit}"
 
     sections = [
         section("Заготовить", [f"{x['name']}: {amount(x['quantity'], x['unit'])}, есть {amount(x['stock'], x['unit'])}" for x in data["prepare"]]),
         section("Использовать первым, истекает срок", [
             f"{x['name']}: {amount(x['quantity'], x['unit'])}, " + ("срок вышел" if x["days_left"] < 0 else "сегодня последний день" if not x["days_left"] else f"осталось {x['days_left']} дн.")
             for x in data["expiring"]]),
-        section("Заканчивается", [f"{x['name']}: {amount(x['stock'], x['unit'])}" + (f", хватит на {_plain(x['days_left'], 1)} дн." if x["days_left"] is not None else "")
+        section("Заканчивается", [f"{x['name']}: {amount(x['stock'], x['unit'])}" + (f", хватит на {human(x['days_left'], 1)} дн." if x["days_left"] is not None else "")
                                   for x in data["running_out"]]),
         section("Ждём поставку", [f"{x['supplier']}{', опаздывает на ' + str(x['late_days']) + ' дн.' if x['late_days'] else ''}: {', '.join(x['items'][:8])}" for x in data["arriving"]]),
         section("На стопе", [x["name"] for x in data["stopped"]]),
@@ -215,19 +224,19 @@ async def run_alerts(db: AsyncSession, restaurant: Restaurant, settings: ReportS
     cfg = await get_settings(db, restaurant.id)
     today = business_date(cfg, now)
     skip = settings.skip_modules or []
-    current = {f"{a['module_title']}: {a['text']}": a for a in (await overview(db, restaurant, cfg, today, today))["attention"]
-               if a["severity"] == "critical" and a["live"] and a["module"] not in skip}
+    current = [a for a in (await overview(db, restaurant, cfg, today, today))["attention"]
+               if a["severity"] == "critical" and a["live"] and a["module"] not in skip]
     known = set(settings.active_alerts or [])
-    fresh = [text for text in current if text not in known]
+    fresh = [a for a in current if alert_keys(a) - known]
     error = None
     if fresh:
-        lines = [f"🔴 {sanitize_tg(text)}\n{sanitize_tg(current[text]['action'])}" for text in fresh]
+        lines = [f"🔴 {sanitize_tg(a['module_title'])}: {readable(a['text'])}\n{readable(a['action'])}" for a in fresh]
         error = await deliver(restaurant, settings.chat_id, split([f"<b>{sanitize_tg(restaurant.name)}</b>, срочно"] + lines))
-    settings.active_alerts = [t for t in current if not error or t in known]
-    if fresh:
         settings.last_error = error
+    active = {key for a in current for key in alert_keys(a)}
+    settings.active_alerts = sorted(active & known if error else active)
     await db.commit()
-    return [] if error else fresh
+    return [] if error else [a["text"] for a in fresh]
 
 
 async def run_all(db: AsyncSession) -> None:

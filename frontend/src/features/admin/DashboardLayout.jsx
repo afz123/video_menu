@@ -385,6 +385,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                 cursor: adminTabsUI.show_settings_tab !== false ? 'pointer' : 'default',
                 display: 'inline-flex',
                 alignItems: 'center',
+                flexWrap: 'wrap',
                 gap: '10px',
                 margin: 0
               }}
@@ -398,7 +399,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
               )}
             </h1>
 
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               {restaurants.length > 0 && (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.04)', padding: '4px 10px', borderRadius: '12px', border: '1px solid rgba(212,175,55,0.2)' }}>
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Заведение:</span>

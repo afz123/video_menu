@@ -373,8 +373,8 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     rid, cur = restaurant.id, restaurant.currency or ""
     out: list[dict] = []
 
-    def add(severity: str, area: str, title: str, action: str, impact: Optional[Decimal] = None):
-        out.append({"severity": severity, "area": area, "title": title, "action": action, "impact": impact})
+    def add(severity: str, area: str, title: str, action: str, impact: Optional[Decimal] = None, items: list = ()):
+        out.append({"severity": severity, "area": area, "title": title, "action": action, "impact": impact, "items": [r["name"] for r in items]})
 
     def names(rows: list, key: str = "name", limit: int = 3) -> str:
         shown = ", ".join(str(r[key]) for r in rows[:limit])
@@ -429,12 +429,12 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     negative = [{"name": ingredients[i].name} for i, b in balances.items() if i in ingredients and b.quantity < 0]
     if negative:
         add("critical", "Склад", f"Отрицательный остаток: {names(negative)}",
-            "Проведите недостающие накладные или инвентаризацию: себестоимость сейчас неточная")
+            "Проведите недостающие накладные или инвентаризацию: себестоимость сейчас неточная", items=negative)
     plan = await purchase_plan(db, rid, cfg)
     urgent = [p for p in plan if (p["days_left"] is not None and p["days_left"] < 2) or p["stock"] <= 0]
     if urgent:
         add("critical", "Закупки", f"Закончится за 2 дня или уже закончилось: {names(urgent)}",
-            "Создайте заявки из плана закупок", sum((p["amount"] for p in urgent), ZERO))
+            "Создайте заявки из плана закупок", sum((p["amount"] for p in urgent), ZERO), urgent)
     grown = [p for p in await price_changes(db, rid, start)
              if p["change_percent"] >= float(cfg.price_growth_alert_percent)]
     if grown:
@@ -444,7 +444,7 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     overdue = [s for s in (await supplier_balances(db, rid)).values() if s["overdue"] > 0]
     if overdue:
         add("critical", "Финансы", f"Просрочена оплата поставщикам: {names(overdue)}",
-            "Погасите долг или согласуйте отсрочку", sum((s["overdue"] for s in overdue), ZERO))
+            "Погасите долг или согласуйте отсрочку", sum((s["overdue"] for s in overdue), ZERO), overdue)
 
     late = sum(k["late_items"] for k in report["kitchen"])
     cooked = sum(k["items"] for k in report["kitchen"])

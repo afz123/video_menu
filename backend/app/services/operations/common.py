@@ -63,6 +63,12 @@ def num(value: Any) -> Optional[float]:
     return None if value is None else float(value)
 
 
+def human(value: Any, digits: int = 2) -> str:
+    """10775.00 → «10 775», 12.50 → «12,5»: для текстов, которые читает человек."""
+    text = f"{float(value):,.{digits}f}"
+    return (text.rstrip("0").rstrip(".") if "." in text else text).replace(",", " ").replace(".", ",")
+
+
 def iso(value: Optional[datetime]) -> Optional[str]:
     """Время в базе — UTC без tzinfo. Суффикс Z обязателен, иначе браузер прочтёт его как местное."""
     return value.isoformat() + "Z" if value else None

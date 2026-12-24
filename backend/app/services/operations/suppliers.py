@@ -15,7 +15,7 @@ from app.models.operations import (
 )
 from app.models.restaurant import Restaurant
 from app.services.operations.analytics import supplier_balances
-from app.services.operations.common import ZERO, business_date, iso, money
+from app.services.operations.common import ZERO, business_date, human, iso, money
 
 RESOLUTIONS = {"REPLACED": "Заменили", "DISCOUNT": "Дали скидку или вернули деньги", "REJECTED": "Отказали"}
 DUE_SOON_DAYS = 3
@@ -129,9 +129,9 @@ async def alerts(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSettin
     suppliers = {s.id: s for s in (await db.execute(select(Supplier).where(Supplier.restaurant_id == rid))).scalars().all()}
     out = []
 
-    def add(supplier_id: int, kind: str, severity: str, text: str, action: str):
+    def add(supplier_id: int, kind: str, severity: str, text: str, action: str, items: tuple = ()):
         s = suppliers[supplier_id]
-        out.append({"supplier_id": s.id, "supplier": s.name, "phone": s.phone, "kind": kind, "severity": severity, "text": text, "action": action})
+        out.append({"supplier_id": s.id, "supplier": s.name, "phone": s.phone, "kind": kind, "severity": severity, "text": text, "action": action, "items": [f"{s.name} {i}" for i in items]})
 
     late, undated = defaultdict(list), defaultdict(list)
     for p in (await db.execute(select(PurchaseOrder).where(
@@ -142,13 +142,13 @@ async def alerts(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSettin
             late[p.supplier_id].append(p)
     for sid, rows in late.items():
         days = (today - min(p.expected_date for p in rows)).days
-        add(sid, "late", "critical", f"Опаздывает поставка на {days} дн.: заявки {', '.join(f'№{p.id}' for p in rows)}", "Узнайте, где товар, или закажите у другого")
+        add(sid, "late", "critical", f"Опаздывает поставка на {days} дн.: заявки {', '.join(f'№{p.id}' for p in rows)}", "Узнайте, где товар, или закажите у другого", tuple(p.id for p in rows))
     for sid, rows in undated.items():
         add(sid, "undated", "info", f"Не указан день поставки: заявки {', '.join(f'№{p.id}' for p in rows)}", "Уточните дату, чтобы видеть опоздания")
 
     for sid, b in (await supplier_balances(db, rid)).items():
         if b["overdue"] > 0:
-            add(sid, "overdue", "critical", f"Просрочена оплата {b['overdue']} {currency}", "Оплатите или согласуйте отсрочку")
+            add(sid, "overdue", "critical", f"Просрочена оплата {human(b['overdue'])} {currency}", "Оплатите или согласуйте отсрочку")
     receipts = (await db.execute(select(StockDocument.supplier_id, StockDocument.total, StockDocument.posted_at).where(
         StockDocument.restaurant_id == rid, StockDocument.doc_type == "RECEIPT", StockDocument.status == "POSTED",
         StockDocument.supplier_id.isnot(None)).order_by(StockDocument.posted_at.desc()))).all()
@@ -163,7 +163,7 @@ async def alerts(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSettin
             soon[r.supplier_id] += part
     for sid, amount in soon.items():
         if debts[sid]["overdue"] <= 0:
-            add(sid, "due", "warning", f"В ближайшие {DUE_SOON_DAYS} дня платить {amount} {currency}", "Подготовьте деньги на счёте")
+            add(sid, "due", "warning", f"В ближайшие {DUE_SOON_DAYS} дня платить {human(amount)} {currency}", "Подготовьте деньги на счёте")
 
     for c in (await db.execute(select(SupplierClaim).where(
             SupplierClaim.restaurant_id == rid, SupplierClaim.status != "CLOSED"))).scalars().all():
