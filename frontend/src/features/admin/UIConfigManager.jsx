@@ -105,17 +105,6 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
           ui_config: config
         });
       }
-      // SWR Cache Invalidation: clear local storage menu caches so guest devices & kiosk update instantly
-      if (typeof window !== 'undefined') {
-        try {
-          Object.keys(localStorage).forEach((key) => {
-            if (key.startsWith('luxury_menu_cache_')) {
-              localStorage.removeItem(key);
-            }
-          });
-        } catch (_) {}
-      }
-
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
       if (onSaved) onSaved(config);
@@ -272,7 +261,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         },
         { 
           key: 'enable_waiter_call_cooldown', 
-          label: 'Защита от спама официанта (Пауза 45 секунд)', 
+          label: `Защита от спама официанта (Пауза ${config.kitchen_pacing?.cooldown_seconds ?? 45} сек)`, 
           desc: 'Блокирует повторные нажатия вызова с одного стола, спасая персонал от нервного выгорания. Гость видит сообщение и статус вызова.' 
         }
       ]

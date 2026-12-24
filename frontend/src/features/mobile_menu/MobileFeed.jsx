@@ -72,7 +72,7 @@ export const MobileFeed = ({ restaurantData }) => {
         sessionStorage.setItem(tableSignStorageKey, urlSign);
         return urlSign;
       }
-      return sessionStorage.getItem(tableSignStorageKey) || restaurantData.restaurant?.table_signature || '';
+      return sessionStorage.getItem(tableSignStorageKey) || '';
     }
     return '';
   });

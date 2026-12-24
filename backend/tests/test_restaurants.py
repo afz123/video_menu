@@ -129,7 +129,7 @@ async def test_smart_table_service_requests(client, admin_headers):
 
 @pytest.mark.asyncio
 async def test_waiter_call_rate_limiting(client):
-    """Test 45-second debounce protection against waiter call spam."""
+    """Test default debounce protection against waiter call spam."""
     import time
     from app.core.security import generate_table_signature
     spam_table = f"SPAM_{int(time.time() * 1000) % 100000}"

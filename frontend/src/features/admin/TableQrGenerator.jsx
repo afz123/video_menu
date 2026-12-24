@@ -30,6 +30,7 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
   const [customTablesStr, setCustomTablesStr] = useState('1, 2, 3, 4, 5, 6, 7, 8, 9, 10, VIP-1, VIP-2, Терраса-1, Терраса-2');
   const [copiedTable, setCopiedTable] = useState(null);
   const [signaturesMap, setSignaturesMap] = useState({});
+  const [signError, setSignError] = useState(null);
 
   useEffect(() => {
     if (dynamicTables.length > 0 && mode !== 'custom') {
@@ -80,7 +81,8 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
   // Fetch HMAC digital signatures from backend for anti-spoofing
   useEffect(() => {
     let isSubscribed = true;
-    const tablesParam = mode === 'custom' ? tables.join(',') : '';
+    // Диапазон сервер нумерует сам; реальные и свои столы (VIP-1, Терраса-2) передаём по именам
+    const tablesParam = mode === 'range' ? '' : tables.join(',');
     menuService.getTableSignatures(slug, tables.length, tablesParam)
       .then((res) => {
         if (!isSubscribed || !Array.isArray(res)) return;
@@ -89,8 +91,13 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
           map[item.table_number] = item.signature;
         });
         setSignaturesMap(map);
+        setSignError(null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!isSubscribed) return;
+        setSignaturesMap({});
+        setSignError(err.message);
+      });
     return () => { isSubscribed = false; };
   }, [slug, mode, tables]);
 
@@ -176,11 +183,18 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
                 size="md" 
                 icon={Printer}
                 onClick={handlePrint}
+                disabled={Boolean(signError)}
               >
                 Распечатать все QR-коды ({tables.length} столов)
               </GoldButton>
             </div>
           </div>
+
+          {signError && (
+            <p role="alert" style={{ marginTop: '14px', fontSize: '13px', color: '#f87171' }}>
+              Не удалось получить подписи столов: {signError}. Не печатайте эти QR-коды, войдите заново и обновите страницу.
+            </p>
+          )}
 
           <div style={{ height: '1px', background: 'rgba(255, 255, 255, 0.08)', margin: '22px 0' }} />
 

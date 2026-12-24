@@ -17,7 +17,7 @@ async def test_licensing_modules_isolation(client: AsyncClient, admin_headers):
 
     # 2. Get valid table signature for table 1
     table_num = "1"
-    sig_res = await client.get(f"/api/v1/restaurants/{slug}/table-signature?table={table_num}")
+    sig_res = await client.get(f"/api/v1/restaurants/{slug}/table-signature?table={table_num}", headers=admin_headers)
     assert sig_res.status_code == 200
     token = sig_res.json()["signature"]
 

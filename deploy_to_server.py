@@ -240,6 +240,7 @@ def main():
         (os.path.join(DEPLOY_DIR, "docker-compose.yml"), f"{remote_dir}/docker-compose.yml"),
         (os.path.join(DEPLOY_DIR, "setup.sh"), f"{remote_dir}/setup.sh"),
         (os.path.join(DEPLOY_DIR, "ensure_secrets.sh"), f"{remote_dir}/ensure_secrets.sh"),
+        (os.path.join(DEPLOY_DIR, "set_superadmin_password.sh"), f"{remote_dir}/set_superadmin_password.sh"),
         (IMAGES_TAR, f"{remote_dir}/images.tar.gz")
     ]
 

@@ -11,8 +11,8 @@ state="$gitdir/claude-guard"; mkdir -p "$state"; file="$state/${sid:-default}"
 
 dirty="$(git status --porcelain)"
 ahead="$(git rev-list --count '@{upstream}..HEAD' 2>/dev/null || git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"
-now="$( { echo "$dirty"; [ "$ahead" = 0 ] || git rev-parse HEAD; git diff HEAD
-          git ls-files -o --exclude-standard -z | xargs -0r sha256sum; } 2>/dev/null | sha256sum)"
+# Сравниваем список файлов, а не содержимое: чужая работа в тех же файлах не вызывает повторов
+now="$( { echo "$dirty"; [ "$ahead" = 0 ] || git rev-parse HEAD; } | sha256sum)"
 before="$(cat "$file" 2>/dev/null)"
 printf '%s' "$now" >"$file"
 
@@ -29,6 +29,6 @@ import json, sys
 print(json.dumps({"decision": "block", "reason":
     f"В репозитории есть новые изменения, которых нет в origin (незапушенных коммитов: {sys.argv[1]}). "
     'Если работа закончена, выполни scripts/git_auto.sh "тип(область): суть" по правилам .claude/rules/git.md. '
-    "Чужие или незаконченные правки не коммить: передай скрипту только свои пути или скажи пользователю, что осталось."
+    "Скрипт сам создаст ветку и PR. Чужие или незаконченные правки не коммить: передай скрипту только свои пути или скажи пользователю, что осталось."
 }, ensure_ascii=False))
 PY
