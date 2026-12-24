@@ -108,6 +108,7 @@ DEFAULT_UI_CONFIG = {
         "show_quick_requests": True,      # Быстрые просьбы ("Лёд", "Приборы")
         "show_nps_rating": True,          # Оценка визита 1-5 звезд при запросе счета
         "show_comment_input": True,       # Поле своего комментария
+        "table_check": "any",             # Чей заказ принимать: any — любой номер, known — стол со схемы или подписанный QR, signed — только подписанный QR
         "allow_call_sommelier": True,     # Вызов сомелье (🍷)
         "allow_call_hookah": True,        # Вызов кальянщика (💨)
         "allow_call_admin": True,         # Вызов администратора / управляющего (👔)
@@ -153,6 +154,7 @@ DEFAULT_UI_CONFIG = {
         "show_telegram_reports": True,
         "show_overview_tab": True,
         "show_team_tab": True,
+        "show_audit_tab": True,
         "show_guests_tab": True,
         "show_delivery_tab": True,
     },

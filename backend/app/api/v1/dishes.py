@@ -15,6 +15,7 @@ from app.models.operations import DishProduction
 from app.models.media import MediaAsset
 from app.models.category import Category
 from app.schemas.dish import DishCreate, DishUpdate, DishResponse, DishReorderItem
+from app.services.operations import audit
 from app.services.storage_service import StorageService
 from app.workers.video_tasks import transcode_video_task
 
@@ -128,6 +129,12 @@ async def update_dish(
             )
 
     update_data = data.model_dump(exclude_unset=True)
+    name = (dish.name_translations or {}).get("ru") or str(dish.id)
+    if "price" in update_data and float(update_data["price"]) != float(dish.price):
+        audit.record(db, dish.restaurant_id, audit.user_name(current_admin), "price",
+                     f"{name}: {float(dish.price):g} → {float(update_data['price']):g} {dish.currency}")
+    elif update_data:
+        audit.record(db, dish.restaurant_id, audit.user_name(current_admin), "price", f"{name}: изменена карточка блюда")
     for key, value in update_data.items():
         setattr(dish, key, value)
 
@@ -153,6 +160,7 @@ async def delete_dish(
 
     check_restaurant_access(current_admin, dish.restaurant_id)
 
+    audit.record(db, dish.restaurant_id, audit.user_name(current_admin), "price", f"Удалено блюдо {(dish.name_translations or {}).get('ru') or dish.id}")
     await db.delete(dish)
     await db.commit()
     return {"status": "deleted", "id": dish_id}
@@ -179,6 +187,8 @@ async def toggle_stop_list(
     dish.is_available = not dish.is_available
     # Ручное решение важнее автостопа: иначе приход сырья вернул бы в продажу блюдо, снятое человеком
     await db.execute(update(DishProduction).where(DishProduction.dish_id == dish.id).values(auto_stopped=False))
+    audit.record(db, dish.restaurant_id, audit.user_name(current_admin), "stop_list",
+                 f"{(dish.name_translations or {}).get('ru') or dish.id}: {'вернул в продажу' if dish.is_available else 'снял с продажи'}")
     await db.commit()
     return {
         "id": dish.id, 
@@ -224,7 +234,7 @@ async def upload_dish_video(
     is_image = ext in IMAGE_EXTENSIONS
 
     # Save to temp
-    unique_name = f"{uuid.uuid4().hex}_{file.filename}"
+    unique_name = f"{uuid.uuid4().hex}_{Path(file.filename).name}"
     temp_path = settings.TMP_DIR / unique_name
     await StorageService.save_uploaded_file(file, temp_path)
 

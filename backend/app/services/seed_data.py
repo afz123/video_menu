@@ -357,6 +357,8 @@ NEW_COLUMNS = [
     ("delivery_orders", "client_key", "VARCHAR(64)"),
     ("dining_tables", "waiter", "VARCHAR(64)"),
     ("finance_transactions", "reverses_id", "INTEGER"),
+    ("admin_users", "sessions_from", "TIMESTAMP"),
+    ("service_requests", "hidden_at", "TIMESTAMP"),
 ]
 NEW_INDEXES = [
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_service_request_client_key ON service_requests (restaurant_id, client_key);",
@@ -364,12 +366,28 @@ NEW_INDEXES = [
 ]
 
 
+async def split_cash_permission(conn) -> None:
+    """Кассовая смена стала отдельным правом. Один раз выдаём его всем, кто уже работал с кассой."""
+    users = AdminUser.__table__
+    for user_id, permissions in (await conn.execute(select(users.c.id, users.c.permissions))).all():
+        if isinstance(permissions, list) and "operate_pos" in permissions and "manage_shift" not in permissions:
+            await conn.execute(users.update().where(users.c.id == user_id).values(permissions=[*permissions, "manage_shift"]))
+
+
 async def add_new_columns(conn, is_postgres: bool) -> None:
+    added = set()
     for table, column, kind in NEW_COLUMNS:
         if is_postgres:
-            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind};"))
-        elif column not in {row[1] for row in (await conn.execute(text(f"PRAGMA table_info({table});"))).all()}:
+            known = (await conn.execute(text(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :t"),
+                {"t": table})).scalars().all()
+        else:
+            known = [row[1] for row in (await conn.execute(text(f"PRAGMA table_info({table});"))).all()]
+        if column not in known:
             await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {kind};"))
+            added.add((table, column))
+    if ("admin_users", "sessions_from") in added:
+        await split_cash_permission(conn)
     if is_postgres:
         await conn.execute(text("ALTER TABLE sales_orders ALTER COLUMN discount_percent TYPE NUMERIC(9, 6);"))
     for statement in NEW_INDEXES:

@@ -3,7 +3,7 @@ export const NAV_GROUPS = [
   { title: 'Смена', tabs: ['overview', 'pos', 'reservations', 'service_requests', 'delivery'] },
   { title: 'Меню', tabs: ['dishes', 'categories', 'recipes'] },
   { title: 'Деньги и запасы', tabs: ['analytics', 'finance', 'purchasing', 'inventory'] },
-  { title: 'Люди', tabs: ['guests', 'team', 'staff'] },
+  { title: 'Люди', tabs: ['guests', 'team', 'staff', 'audit'] },
   { title: 'Настройки', tabs: ['settings', 'theme', 'ui_config', 'preview', 'licenses'] }
 ];
 

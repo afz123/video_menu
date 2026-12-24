@@ -14,8 +14,8 @@ describe('Доступ к вкладкам учёта', () => {
   });
   it('платные модули учёта не включаются сами, если список модулей пуст', () => {
     expect(DEFAULT_MODULES).toHaveLength(7);
-    // «Обзор» входит в ядро: он показывает отчёты и тем, кто учёт не подключил
-    BACKOFFICE_TABS.filter((t) => t.id !== 'overview').forEach((t) => expect(DEFAULT_MODULES).not.toContain(t.module));
+    // «Обзор» и журнал действий входят в ядро: они нужны и тем, кто учёт не подключил
+    BACKOFFICE_TABS.filter((t) => !['overview', 'audit'].includes(t.id)).forEach((t) => expect(DEFAULT_MODULES).not.toContain(t.module));
   });
   it('у каждой вкладки есть флаг конструктора интерфейса', () => {
     BACKOFFICE_TABS.forEach((t) => expect(DEFAULT_UI_CONFIG.admin_tabs[t.flag]).toBe(true));

@@ -2,12 +2,13 @@ import logging
 import asyncio
 from datetime import datetime, timedelta
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
+from app.core.rate_limit import limit_bookings
 from app.core.security import get_current_admin, check_permission, check_restaurant_access
 from app.models.restaurant import Restaurant
 from app.models.reservation import TableReservation, DiningTable, TableZone
@@ -201,6 +202,7 @@ async def get_slots(
 @router.post("")
 async def create_reservation(
     payload: dict,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db)
 ):
@@ -214,6 +216,8 @@ async def create_reservation(
 
     restaurant = await get_restaurant_by_slug(slug, db)
     require_module(restaurant, ModuleAccess.RESERVATIONS)
+
+    limit_bookings(request)
 
     guest_name = (payload.get("guest_name") or "").strip()
     guest_phone = (payload.get("guest_phone") or "").strip()

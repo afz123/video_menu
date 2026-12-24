@@ -14,6 +14,7 @@ import { groupTabs, resolveTab, tabFromHash } from './navigation';
 import { isOnKitchen } from './requests';
 import { Banner, Button, Toaster, notify } from './ui';
 import { UIConfigManager } from './UIConfigManager';
+import { PasswordModal } from './PasswordModal';
 import { ReservationManager } from './ReservationManager';
 import { LicenseModuleManager } from './LicenseModuleManager';
 import { StaffManager } from './StaffManager';
@@ -22,11 +23,11 @@ import { useUI } from '../../context/UIConfigContext';
 import { DEFAULT_MODULES, ModuleProvider } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
 import {
-  BarChart3, Banknote, Bell, Bike, BookOpen, Building2, Calendar, CalendarClock, Heart, Layers,
+  BarChart3, Banknote, Bell, Bike, BookOpen, Building2, Calendar, CalendarClock, Heart, History, Layers,
   LayoutDashboard, Menu, Package, Palette, QrCode, ShieldCheck, Sliders, Truck, Users, Utensils, Wallet
 } from 'lucide-react';
 
-const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet, overview: LayoutDashboard, delivery: Bike, guests: Heart, team: CalendarClock };
+const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet, overview: LayoutDashboard, delivery: Bike, guests: Heart, team: CalendarClock, audit: History };
 
 export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
@@ -42,6 +43,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const [loginNotice, setLoginNotice] = useState(null);
   const [isDishModalOpen, setIsDishModalOpen] = useState(false);
   const [isCreateRestaurantOpen, setIsCreateRestaurantOpen] = useState(false);
+  const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   const [editingDish, setEditingDish] = useState(null);
   const [initialCategoryId, setInitialCategoryId] = useState(null);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all');
@@ -63,7 +65,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const can = (permission) => canOpen({ permission }, currentAdminRole, adminPermissions);
 
   const endSession = (notice = null) => {
-    ['role', 'token', 'permissions', 'slug'].forEach((key) => sessionStorage.removeItem(`admin_session_${key}`));
+    ['role', 'token', 'permissions', 'slug', 'notice'].forEach((key) => sessionStorage.removeItem(`admin_session_${key}`));
     setLoginNotice(notice);
     setIsAuthenticated(false);
   };
@@ -112,8 +114,8 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   };
 
   useEffect(() => {
-    loadRestaurants();
-  }, []);
+    if (isAuthenticated) loadRestaurants();
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -211,12 +213,12 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   };
 
   const handleClearAllRequests = async () => {
-    if (!window.confirm('Удалить все вызовы и заказы со столов? Из отчётов исчезнут скорость обслуживания и оценки гостей. Вернуть их нельзя.')) {
+    if (!window.confirm('Убрать из списка все вызовы и заказы? Незаконченные завершатся и исчезнут с экрана кухни. В отчётах всё останется.')) {
       return;
     }
     try {
       const res = await menuService.clearServiceRequests(selectedSlug, 'all');
-      notify(res.message || 'История удалена', 'good');
+      notify(res.message || 'Список очищен', 'good');
       await loadServiceRequests();
     } catch (err) {
       notify('Ошибка очистки: ' + (err.response?.data?.detail || err.message));
@@ -365,6 +367,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
         showKds={hasModule('kds')}
         showRescue={can('manage_settings') && adminTabsUI.show_ui_config_tab === false}
         onLogout={handleLogout}
+        onPassword={isSuperAdmin ? null : () => { setIsNavOpen(false); setIsPasswordOpen(true); }}
         isOpen={isNavOpen}
         onClose={() => setIsNavOpen(false)}
       />
@@ -380,6 +383,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       </header>
 
       <div className="ad-body">
+      {sessionStorage.getItem('admin_session_notice') && <div style={{ marginBottom: 16 }}><Banner>{sessionStorage.getItem('admin_session_notice')}</Banner></div>}
       {!menuData && (menuError
         ? <div className="ad-stack"><Banner>Не удалось загрузить заведение: {menuError}</Banner><div><Button onClick={loadMenu}>Повторить</Button></div></div>
         : <p style={{ color: 'var(--text-muted)' }}>Загрузка…</p>)}
@@ -509,6 +513,8 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
           }}
         />
       )}
+
+      {isPasswordOpen && <PasswordModal onClose={() => setIsPasswordOpen(false)} />}
 
       {isCreateRestaurantOpen && (
         <CreateRestaurantModal

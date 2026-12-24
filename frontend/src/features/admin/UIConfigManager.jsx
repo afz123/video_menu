@@ -135,6 +135,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_overview_tab', label: 'Обзор', desc: 'Отчёт по каждому модулю и список срочных дел' },
         { key: 'show_telegram_reports', label: 'Отчёты в Telegram', desc: 'Настройка ежедневных отчётов и срочных оповещений в «Обзоре»' },
         { key: 'show_team_tab', label: 'График и зарплата', desc: 'Смены, табель, премии, выплаты и чаевые' },
+        { key: 'show_audit_tab', label: 'Журнал действий', desc: 'Кто делал скидки, отмены, возвраты, менял цены и права' },
         { key: 'show_guests_tab', label: 'Гости и бонусы', desc: 'База гостей и правила бонусов' },
         { key: 'show_delivery_tab', label: 'Доставка', desc: 'Заказы на доставку и самовывоз' }
       ]
@@ -693,6 +694,18 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                 </div>
               </>
             )}
+
+              {sec.id === 'service_bar' && (
+                <label style={{ gridColumn: '1 / -1', fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Чьи заказы и вызовы принимать
+                  <select className="ad-input" style={{ marginTop: '6px' }} value={secConfig.table_check || 'any'}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, service_bar: { ...prev.service_bar, table_check: e.target.value } }))}>
+                    <option value="any">С любым номером стола</option>
+                    <option value="known">Со столов на схеме зала и с QR-кодов этой админки</option>
+                    <option value="signed">Только с QR-кодов этой админки. Сначала замените старые коды</option>
+                  </select>
+                </label>
+              )}
 
               {sec.id === 'kitchen_pacing' && (
                 <div style={{

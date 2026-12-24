@@ -69,7 +69,7 @@ async def test_superadmin_login_immutable_hash(client, monkeypatch):
         json={"username": "superadmin", "password": "wrong_password"}
     )
     assert bad_res.status_code == 401
-    assert "Неверный пароль Супер-Админа" in bad_res.json()["detail"]
+    assert "Неверный" in bad_res.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -84,7 +84,7 @@ async def test_change_password_superadmin_forbidden(client, admin_headers):
         headers=admin_headers
     )
     assert res.status_code == 403
-    assert "Пароль Супер-Админа аппаратно зашит" in res.json()["detail"]
+    assert "на сервере" in res.json()["detail"]
 
 
 @pytest.mark.asyncio

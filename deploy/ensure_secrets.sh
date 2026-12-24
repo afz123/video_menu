@@ -29,6 +29,14 @@ write_key() {  # имя, значение
 }
 
 volumes="$(docker volume ls -q 2>/dev/null || true)"
+# Новая установка: у базы сразу свой пароль. На работающей его меняет set_db_password.sh
+if [ -f "$DIR/docker-compose.yml" ] && [[ ! "$volumes" =~ video_?menu.*(pgdata|postgres_data) ]] \
+    && ! grep -q '^POSTGRES_PASSWORD=.' "$DIR/.env" 2>/dev/null; then
+  [ -z "$(tail -c1 "$DIR/.env" 2>/dev/null)" ] || echo >>"$DIR/.env"
+  printf 'POSTGRES_PASSWORD=%s\n' "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" >>"$DIR/.env"
+  chmod 600 "$DIR/.env"
+  echo "✓ Пароль базы создан"
+fi
 for name in JWT_SECRET_KEY QR_SECRET_KEY; do
   value="$(read_key "$name" "$FILE")"
   usable "$value" && continue

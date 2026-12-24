@@ -24,6 +24,28 @@ services:
       timeout: 3s
       retries: 5
 
+  # Копия базы раз в сутки в папку backups рядом с этим файлом. Восстановление: bash restore.sh
+  backup:
+    image: postgres:16-alpine
+    container_name: video_menu_backup
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-videomenu}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-videomenu_prod_secure_2026}
+      PGDATABASE: ${POSTGRES_DB:-videomenu}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: ${TZ:-Asia/Tashkent}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    networks:
+      - video_menu_net
+
   backend:
     image: video_menu-backend:latest
     container_name: video_menu_backend

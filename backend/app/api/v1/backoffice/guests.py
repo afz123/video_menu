@@ -11,7 +11,7 @@ from app.api.v1.backoffice.deps import Context, access
 from app.core.licensing import ModuleAccess
 from app.models.operations import BonusEntry, LoyaltyGuest, SalesOrder
 from app.models.reservation import TableReservation
-from app.services.operations import guests as svc
+from app.services.operations import audit, guests as svc
 from app.services.operations.common import iso, lock_operations, money, owned
 
 router = APIRouter(prefix="/guests", tags=["Back-office: гости"])
@@ -145,5 +145,6 @@ async def adjust(guest_id: int, data: Adjust, ctx: Context = Depends(manage)):
     if guest.bonus_balance + data.amount < 0:
         raise HTTPException(status_code=400, detail="Бонусов меньше, чем вы списываете")
     await svc.record(ctx.db, guest, "ADJUST", data.amount, ctx.user, comment=data.comment)
+    audit.record(ctx.db, ctx.rid, ctx.user, "bonus", f"Бонусы гостя {guest.name or guest.phone}", data.amount, data.comment)
     await ctx.db.commit()
     return guest_json(guest)

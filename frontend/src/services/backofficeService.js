@@ -95,6 +95,7 @@ export const backofficeService = (slug) => {
     createAccount: (data) => api.post(`${base}/finance/accounts`, data),
     createCategory: (data) => api.post(`${base}/finance/categories`, data),
     createMethod: (data) => api.post(`${base}/finance/payment-methods`, data),
+    audit: ({ from, to, action, search, before }) => api.get(`${base}/audit?${period(from, to)}&action=${action}&search=${encodeURIComponent(search)}${before ? `&before_id=${before}` : ''}`),
     // Аналитика
     dashboard: (from, to) => api.get(`${base}/analytics/dashboard?${period(from, to)}`),
     settings: () => api.get(`${base}/analytics/settings`),

@@ -31,6 +31,7 @@ class ServiceRequest(Base):
     acknowledged_by = Column(String(64), nullable=True) # Staff member name who took the request
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
     responded_at = Column(DateTime, nullable=True)  # когда персонал впервые отреагировал
+    hidden_at = Column(DateTime, nullable=True)     # убрано из списка, но остаётся в отчётах
     ready_at = Column(DateTime, nullable=True)      # когда кухня отдала заказ
 
     restaurant = relationship("Restaurant", back_populates="service_requests")

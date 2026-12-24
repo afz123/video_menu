@@ -24,11 +24,26 @@ IMMUTABLE_SUPERADMIN_HASH = os.getenv(
     "ba6fcbe7aa837f0c9843ea90b7e29062$42e8a1e7d56332cb0a35e5f9a1f63cc4dc9e99908c2c4073c41d81eb48d7c080"
 )
 
+MIN_PASSWORD_LENGTH = 8
+
 MASTER_DEMO_TOKEN = "demo_master_token"
 
 def _is_dev_environment() -> bool:
     env = getattr(settings, "ENVIRONMENT", "production").lower()
     return env in DEV_ENVIRONMENTS
+
+
+def needs_own_superadmin_password() -> bool:
+    """На боевом сервере владелец должен задать свой пароль: deploy/set_superadmin_password.sh."""
+    return not os.getenv("IMMUTABLE_SUPERADMIN_HASH") and not _is_dev_environment()
+
+
+def check_new_password(password: str) -> str:
+    password = (password or "").strip()
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status_code=400, detail=f"Пароль должен быть не короче {MIN_PASSWORD_LENGTH} символов")
+    return password
+
 
 ALLOW_MASTER_DEMO_TOKEN: bool = _is_dev_environment()
 
@@ -275,12 +290,18 @@ async def get_current_admin(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Сессия администратора не найдена или истекла"
         )
+    if session.role != "superadmin" and not session.username and not _is_dev_environment():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Войдите под своим логином")
     if session.role != "superadmin" and session.username:
         # Токен живёт 30 дней, поэтому увольнение и смена прав должны действовать сразу
-        user = (await db.execute(select(AdminUser.is_active, AdminUser.role, AdminUser.permissions).where(
+        user = (await db.execute(select(
+            AdminUser.is_active, AdminUser.role, AdminUser.permissions, AdminUser.sessions_from).where(
             AdminUser.username == session.username))).first()
         if user is None or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Учётная запись отключена")
+        issued = (decode_admin_token(token) or {}).get("iat") or 0
+        if user.sessions_from and issued < int(user.sessions_from.replace(tzinfo=timezone.utc).timestamp()):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пароль изменён. Войдите ещё раз")
         session.role = user.role
         session.permissions = user.permissions or session.permissions
     return session

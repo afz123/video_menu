@@ -47,7 +47,6 @@ async def make_venue(client):
             db.add(user)
             await db.flush()
             users[role] = {"id": user.id, "name": user.username, "password": password}
-        rest.admin_password_hash = hash_password(users["manager"]["password"])
         await db.commit()
         return Venue(client, rest, users)
 
@@ -112,11 +111,10 @@ async def test_staff_permission_does_not_reach_manager_or_unowned_rights(venue, 
 
 
 @pytest.mark.asyncio
-async def test_login_without_username_never_promotes_waiter(venue, client):
-    res = await client.post(LOGIN, json={"password": venue.users["waiter"]["password"], "slug": venue.slug})
-    assert res.status_code == 401
-    res = await client.post(LOGIN, json={"password": venue.users["manager"]["password"], "slug": venue.slug})
-    assert res.status_code == 200 and res.json()["role"] == "manager"
+async def test_login_requires_username(venue, client):
+    for role in ("waiter", "manager"):
+        res = await client.post(LOGIN, json={"password": venue.users[role]["password"], "slug": venue.slug})
+        assert res.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -131,6 +129,4 @@ async def test_manager_password_change_touches_only_manager(venue, client):
 
     assert (await client.put(venue.url, json={"admin_password": "Fresh-pass-2"}, headers=manager)).status_code == 200
     assert await venue.can_login("waiter")
-    async with await new_session() as db:
-        venue.users["manager"]["name"] = (await db.get(AdminUser, venue.users["manager"]["id"])).username
     assert await venue.can_login("manager", "Fresh-pass-2")

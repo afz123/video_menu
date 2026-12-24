@@ -46,6 +46,7 @@
 | `show_quick_requests` | включено | Быстрые просьбы ("Лёд", "Приборы") |
 | `show_nps_rating` | включено | Оценка визита 1-5 звезд при запросе счета |
 | `show_comment_input` | включено | Поле своего комментария |
+| `table_check` | 'any' | Чей заказ принимать: any — любой номер, known — стол со схемы или подписанный QR, signed — только подписанный QR |
 | `allow_call_sommelier` | включено | Вызов сомелье (🍷) |
 | `allow_call_hookah` | включено | Вызов кальянщика (💨) |
 | `allow_call_admin` | включено | Вызов администратора / управляющего (👔) |
@@ -97,6 +98,7 @@
 | `show_telegram_reports` | включено |  |
 | `show_overview_tab` | включено |  |
 | `show_team_tab` | включено |  |
+| `show_audit_tab` | включено |  |
 | `show_guests_tab` | включено |  |
 | `show_delivery_tab` | включено |  |
 

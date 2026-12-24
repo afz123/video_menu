@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import settings
+from app.core.config import DEV_ENVIRONMENTS, settings
 from app.api.v1.router import api_router
 from app.services.seed_data import seed_database
 
@@ -15,7 +15,7 @@ logging.basicConfig(
 import asyncio
 from app.services.storage_service import StorageService
 from app.services.telegram_service import TelegramService
-from app.core.database import get_session
+from app.core.database import get_session, init_engine
 from sqlalchemy import or_, select
 
 logger = logging.getLogger("video_menu.main")
@@ -98,6 +98,7 @@ async def telegram_updates_worker():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Initializing Video Menu Luxury Platform Backend...")
+    await init_engine()   # без базы сервер не должен считаться запущенным
     try:
         await seed_database()
     except Exception as e:
@@ -119,19 +120,23 @@ async def lifespan(app: FastAPI):
     reports_task.cancel()
     logger.info("Shutting down Video Menu Luxury Platform Backend...")
 
+# Описание API нужно разработчикам, на боевом сервере его не показываем
+SHOW_DOCS = settings.ENVIRONMENT.lower() in DEV_ENVIRONMENTS
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version="1.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc"
+    docs_url="/docs" if SHOW_DOCS else None,
+    redoc_url="/redoc" if SHOW_DOCS else None,
+    openapi_url="/openapi.json" if SHOW_DOCS else None
 )
 
 # CORS Middleware allowing web & tablet clients
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,   # вход идёт по заголовку, cookie не используются
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -152,6 +157,13 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 
 @app.get("/api/health")
 async def health_check():
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+    try:
+        async with (await get_session()) as session:
+            await session.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "database_unavailable"})
     return {
         "status": "online",
         "service": "Video Menu Luxury Engine",

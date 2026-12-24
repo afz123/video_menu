@@ -2,9 +2,10 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_list_restaurants(client):
-    """Test retrieving list of restaurants."""
-    response = await client.get("/api/v1/restaurants")
+async def test_list_restaurants(client, admin_headers):
+    """Список заведений сети видит только вошедший."""
+    assert (await client.get("/api/v1/restaurants")).status_code == 401
+    response = await client.get("/api/v1/restaurants", headers=admin_headers)
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data, list)
@@ -491,7 +492,7 @@ async def test_cross_tenant_idor_protection(client, admin_headers):
     # 4. Manager of Steakhouse logs in
     login_res = await client.post(
         "/api/v1/auth/login",
-        json={"slug": slug_steak, "password": "steak_manager_pass"}
+        json={"username": f"manager_{slug_steak}", "password": "steak_manager_pass"}
     )
     assert login_res.status_code == 200
     steak_token = login_res.json()["token"]

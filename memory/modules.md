@@ -30,6 +30,12 @@
 Полный цикл «заказ — кухня — оплата — склад — прибыль — зарплата» работает, когда включены `ordering`, `kds`, `pos`,
 `inventory`, `finance`, `analytics`, `staff`.
 
+## Роли
+
+Права проверяет сервер, роль только подставляет их набор: управляющий, хостес, официант, повар, кассир, курьер,
+кладовщик, владелец заведения. Список: `frontend/src/features/admin/StaffManager.jsx`. Кассовая смена (`manage_shift`)
+отделена от приёма оплаты (`operate_pos`), отмены и скидки (`cancel_orders`) — третье право.
+
 ## Где код
 
 - Меню, заказы, вызовы: `backend/app/api/v1/restaurants.py`, `backend/app/api/v1/dishes.py`, `backend/app/api/v1/kiosk.py`
