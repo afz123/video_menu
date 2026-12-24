@@ -424,6 +424,19 @@ async def get_restaurant_engine_config(
 # Smart Table Service (Call Waiter, Request Bill, Guest Orders)
 # -------------------------------------------------------------
 
+def waiter_call_cooldown_seconds(ui_config: Dict[str, Any]) -> int:
+    """Пауза между повторными вызовами из ui_config.kitchen_pacing; 0 — защита выключена."""
+    pacing = ui_config.get("kitchen_pacing") or {}
+    if pacing.get("enable_waiter_call_cooldown") is False:
+        return 0
+    default = DEFAULT_UI_CONFIG["kitchen_pacing"]["cooldown_seconds"]
+    try:
+        seconds = int(pacing.get("cooldown_seconds") or default)
+    except (TypeError, ValueError):
+        return default
+    return min(seconds, 3600) if seconds > 0 else default
+
+
 @router.post("/{slug}/service-requests", response_model=ServiceRequestResponse)
 async def create_service_request(
     slug: str,
@@ -463,10 +476,11 @@ async def create_service_request(
                 detail="Вызов заблокирован: недействительная цифровая подпись стола. Требуется скан оригинального QR-кода столика заведения."
             )
 
-    # Anti-spam rate-limit / debounce for waiter calls (45s window)
-    if data.request_type != "order":
+    # Anti-spam: пауза между повторными вызовами настраивается рестораном
+    cooldown = waiter_call_cooldown_seconds(ui_cfg)
+    if data.request_type != "order" and cooldown > 0:
         from datetime import datetime, timedelta
-        cutoff = datetime.utcnow() - timedelta(seconds=45)
+        cutoff = datetime.utcnow() - timedelta(seconds=cooldown)
         recent_req = await db.execute(
             select(ServiceRequest).where(
                 ServiceRequest.restaurant_id == restaurant.id,

@@ -266,7 +266,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         },
         { 
           key: 'enable_waiter_call_cooldown', 
-          label: 'Защита от спама официанта (Пауза 45 секунд)', 
+          label: `Защита от спама официанта (Пауза ${config.kitchen_pacing?.cooldown_seconds ?? 45} сек)`, 
           desc: 'Блокирует повторные нажатия вызова с одного стола, спасая персонал от нервного выгорания. Гость видит сообщение и статус вызова.' 
         }
       ]
