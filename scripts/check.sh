@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Все проверки проекта параллельно: pytest (частями), vitest, сборка Vite.
+# Все проверки проекта параллельно: pytest (частями), vitest, сборка Vite, актуальность memory/.
 # Каждая часть pytest работает на своей копии засеянной SQLite-базы и storage,
 # поэтому рабочая БД и backend/storage не затрагиваются.
 set -uo pipefail
@@ -52,6 +52,7 @@ NAMES=(); PIDS=()
 start() { local n="$1"; shift; "$@" >"$WORK/$n.log" 2>&1 & NAMES+=("$n"); PIDS+=($!); }
 
 START=$SECONDS
+start memory  "$PY" "$ROOT/scripts/memory_sync.py" --check
 start vitest  bash -c "cd '$ROOT/frontend' && '$BIN/vitest' run"
 start build   bash -c "cd '$ROOT/frontend' && '$BIN/vite' build --outDir '$WORK/dist' --emptyOutDir"
 
@@ -71,6 +72,7 @@ fi
 
 for i in "${!PIDS[@]}"; do
   if wait "${PIDS[$i]}"; then
+    grep -h '^Напоминание' "$WORK/${NAMES[$i]}.log"
     echo "✓ ${NAMES[$i]}: $(grep -E 'passed|Tests |built in' "$WORK/${NAMES[$i]}.log" | tail -1 | sed 's/^ *//')"
   else
     FAILED=1; echo "✗ ${NAMES[$i]}"; tail -40 "$WORK/${NAMES[$i]}.log"
