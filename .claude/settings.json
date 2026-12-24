@@ -4,6 +4,7 @@
     "allow": [
       "Bash(scripts/git_start.sh *)",
       "Bash(scripts/git_auto.sh *)",
+      "Bash(scripts/git_finish.sh)",
       "Bash(scripts/check.sh)"
     ]
   },
