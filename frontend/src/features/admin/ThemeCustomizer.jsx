@@ -1,35 +1,34 @@
 import React, { useState } from 'react';
-import { GlassCard } from '../../components/ui/GlassCard';
-import { GoldButton } from '../../components/ui/GoldButton';
+import { Button, Card, PageHead, SectionTitle, notify } from './ui';
 import { useTheme } from '../../context/ThemeContext';
 import { menuService } from '../../services/menuService';
-import { Palette, Check, RefreshCw } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 const PRESET_THEMES = [
   {
     id: 'luxury_dark_gold',
-    name: 'Imperial Gold',
+    name: 'Золото',
     bg: '#08080a',
     accent: '#d4af37',
     border: 'rgba(212, 175, 55, 0.3)'
   },
   {
     id: 'emerald_royale',
-    name: 'Emerald Royale',
+    name: 'Изумруд',
     bg: '#050f0c',
     accent: '#10b981',
     border: 'rgba(16, 185, 129, 0.3)'
   },
   {
     id: 'ruby_velvet',
-    name: 'Ruby Velvet',
+    name: 'Рубин',
     bg: '#0f0508',
     accent: '#e11d48',
     border: 'rgba(225, 29, 72, 0.3)'
   },
   {
     id: 'platinum_noir',
-    name: 'Platinum Noir',
+    name: 'Платина',
     bg: '#0a0a0c',
     accent: '#e2e8f0',
     border: 'rgba(226, 232, 240, 0.3)'
@@ -77,32 +76,29 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
       setTimeout(() => setSavedSuccess(false), 2500);
       if (onSaved) onSaved(themeState);
     } catch (err) {
-      alert('Ошибка при сохранении темы: ' + err.message);
+      notify('Ошибка при сохранении темы: ' + err.message);
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <GlassCard style={{ padding: '32px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-        <div style={{ color: 'var(--accent-gold)' }}>
-          <Palette size={24} />
-        </div>
-        <div>
-          <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '26px', color: 'var(--text-main)' }}>
-            Брендинг и Стиль Ресторана
-          </h3>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-            Настройка цветовой палитры, шрифтов и уличного экрана Kiosk Display
-          </p>
-        </div>
-      </div>
+    <div className="ad-stack" style={{ maxWidth: '960px' }}>
+      <PageHead actions={(
+        <>
+          {savedSuccess && <span className="ad-tag good" role="status">Сохранено</span>}
+          <Button onClick={handleSave} disabled={isSaving} icon={Check}>{isSaving ? 'Сохраняю…' : 'Сохранить'}</Button>
+        </>
+      )}>
+        Цвета меню гостя и уличного экрана. Админка берёт только акцент
+      </PageHead>
 
+      <Card>
+      <SectionTitle hint="Готовая палитра или свои цвета">Цвета</SectionTitle>
       {/* Preset Palettes */}
-      <div style={{ marginBottom: '28px' }}>
-        <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '12px' }}>
-          Готовые Люкс-Палитры
+      <div style={{ marginBottom: '24px' }}>
+        <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
+          Палитры
         </label>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' }}>
           {PRESET_THEMES.map((p) => {
@@ -114,17 +110,17 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
                 onClick={() => applyPreset(p)}
                 style={{
                   background: p.bg,
-                  border: isSelected ? `2px solid ${p.accent}` : '1px solid rgba(255,255,255,0.1)',
-                  borderRadius: '16px',
-                  padding: '14px',
+                  border: isSelected ? `1px solid ${p.accent}` : '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: '12px',
+                  padding: '12px',
                   cursor: 'pointer',
                   textAlign: 'left',
-                  transition: 'all 0.2s ease',
+                  transition: 'background-color .15s, border-color .15s, color .15s',
                   position: 'relative'
                 }}
               >
                 <div style={{ width: '20px', height: '20px', borderRadius: '50%', background: p.accent, marginBottom: '8px' }} />
-                <div style={{ fontSize: '13px', fontWeight: '600', color: '#fff' }}>{p.name}</div>
+                <div style={{ fontSize: '13px', fontWeight: '500', color: '#ededed' }}>{p.name}</div>
                 {isSelected && (
                   <div style={{ position: 'absolute', top: '10px', right: '10px', color: p.accent }}>
                     <Check size={16} />
@@ -137,12 +133,12 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
       </div>
 
       {/* Custom Color Pickers */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '28px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: 0 }}>
         <div>
           <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-            Основной акцент (Gold / Accent)
+            Акцент
           </label>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <input
               type="color"
               value={colors.primary_accent}
@@ -167,16 +163,16 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
                 setThemeState(updated);
                 setTheme(updated);
               }}
-              style={{ flex: 1, background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '10px', color: '#fff', fontSize: '13px' }}
+              className="ad-input" style={{ flex: 1 }}
             />
           </div>
         </div>
 
         <div>
           <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-            Фоновый оттенок (Dark Base)
+            Фон меню
           </label>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <input
               type="color"
               value={colors.background}
@@ -201,22 +197,21 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
                 setThemeState(updated);
                 setTheme(updated);
               }}
-              style={{ flex: 1, background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '10px', color: '#fff', fontSize: '13px' }}
+              className="ad-input" style={{ flex: 1 }}
             />
           </div>
         </div>
       </div>
 
-      {/* Kiosk Mode Settings */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '20px', marginBottom: '28px' }}>
-        <h4 style={{ fontSize: '16px', color: 'var(--accent-gold)', marginBottom: '14px' }}>
-          Настройки Уличного Киоска (Kiosk Mode)
-        </h4>
+      </Card>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+      <Card>
+        <SectionTitle hint="Заставка, которую видят прохожие">Уличный экран</SectionTitle>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
           <div>
             <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Заголовок заставки (Headline)
+              Заголовок заставки
             </label>
             <input
               type="text"
@@ -225,13 +220,13 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
                 ...themeState,
                 kiosk_settings: { ...kiosk, headline: e.target.value }
               })}
-              style={{ width: '100%', background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '10px', color: '#fff', fontSize: '13px' }}
+              className="ad-input"
             />
           </div>
 
           <div>
             <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Таймаут сброса при бездействии (сек)
+              Вернуться к заставке без касаний через, секунд
             </label>
             <input
               type="number"
@@ -242,27 +237,11 @@ export const ThemeCustomizer = ({ restaurantSlug, initialTheme, onSaved }) => {
                 ...themeState,
                 kiosk_settings: { ...kiosk, inactivity_seconds: parseInt(e.target.value, 10) || 45 }
               })}
-              style={{ width: '100%', background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '10px', color: '#fff', fontSize: '13px' }}
+              className="ad-input"
             />
           </div>
         </div>
-      </div>
-
-      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px' }}>
-        {savedSuccess && (
-          <span style={{ color: '#10b981', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Check size={16} /> Настройки темы сохранены
-          </span>
-        )}
-        <GoldButton
-          variant="primary"
-          onClick={handleSave}
-          disabled={isSaving}
-          icon={isSaving ? RefreshCw : Check}
-        >
-          {isSaving ? 'Сохранение...' : 'Применить стиль'}
-        </GoldButton>
-      </div>
-    </GlassCard>
+      </Card>
+    </div>
   );
 };

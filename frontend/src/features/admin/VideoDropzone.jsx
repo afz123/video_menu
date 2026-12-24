@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { notify } from './ui';
+import { UploadCloud, CheckCircle2, Loader2 } from 'lucide-react';
 import { menuService } from '../../services/menuService';
 
 export const VideoDropzone = ({ onMediaReady, currentMediaId }) => {
@@ -21,7 +22,7 @@ export const VideoDropzone = ({ onMediaReady, currentMediaId }) => {
     const validExtensions = [...validVideoExts, ...validImageExts];
     const ext = file.name.split('.').pop().toLowerCase();
     if (!validExtensions.includes(ext)) {
-      alert(`Формат .${ext} не поддерживается. Допустимы видео (${validVideoExts.join(', ')}) и фото (${validImageExts.join(', ')})`);
+      notify(`Формат .${ext} не поддерживается. Допустимы видео (${validVideoExts.join(', ')}) и фото (${validImageExts.join(', ')})`);
       return;
     }
 
@@ -111,17 +112,13 @@ export const VideoDropzone = ({ onMediaReady, currentMediaId }) => {
         onDrop={onDrop}
         onClick={() => fileInputRef.current?.click()}
         style={{
-          border: dragActive
-            ? '2px dashed var(--accent-gold)'
-            : '2px dashed rgba(212, 175, 55, 0.35)',
-          backgroundColor: dragActive
-            ? 'rgba(212, 175, 55, 0.08)'
-            : 'rgba(15, 15, 20, 0.6)',
-          borderRadius: '20px',
+          border: `1px dashed ${dragActive ? 'var(--accent-gold)' : 'var(--line-strong)'}`,
+          backgroundColor: dragActive ? 'var(--accent-soft)' : 'var(--field)',
+          borderRadius: '8px',
           padding: '24px',
           textAlign: 'center',
           cursor: 'pointer',
-          transition: 'all 0.2s ease',
+          transition: 'background-color .15s, border-color .15s, color .15s',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -131,7 +128,7 @@ export const VideoDropzone = ({ onMediaReady, currentMediaId }) => {
         }}
       >
         {previewUrl ? (
-          <div style={{ position: 'relative', width: '120px', height: '160px', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--glass-border-subtle)' }}>
+          <div style={{ position: 'relative', width: '120px', height: '160px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--line)' }}>
             {previewUrl.isImage ? (
               <img
                 src={previewUrl.url}
@@ -150,28 +147,15 @@ export const VideoDropzone = ({ onMediaReady, currentMediaId }) => {
             )}
           </div>
         ) : (
-          <div
-            style={{
-              width: '54px',
-              height: '54px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(212, 175, 55, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--accent-gold)'
-            }}
-          >
-            <UploadCloud size={28} />
-          </div>
+          <UploadCloud size={24} strokeWidth={1.5} color="var(--text-muted)" />
         )}
 
         <div>
-          <div style={{ fontSize: '15px', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px' }}>
-            {selectedFile ? selectedFile.name : 'Нажмите или перетащите видео или фото блюда'}
+          <div style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-main)', marginBottom: '4px' }}>
+            {selectedFile ? selectedFile.name : 'Выберите видео или фото, можно перетащить сюда'}
           </div>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            Видео (MP4, MOV, WebM) или Фото (JPG, PNG, WebP) • Рекомендуется 9:16
+            Лучше вертикальное, 9:16. MP4, MOV, WebM, JPG, PNG, WebP
           </div>
         </div>
 
@@ -184,14 +168,14 @@ export const VideoDropzone = ({ onMediaReady, currentMediaId }) => {
         )}
 
         {isProcessing && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#f59e0b', fontSize: '13px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--warn)', fontSize: '13px' }}>
             <Loader2 size={16} className="animate-spin" />
             <span>{statusMessage}</span>
           </div>
         )}
 
         {!isUploading && !isProcessing && mediaId && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#10b981', fontSize: '13px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--good)', fontSize: '13px' }}>
             <CheckCircle2 size={16} />
             <span>{statusMessage || 'Видео привязано (ID: ' + mediaId + ')'}</span>
           </div>

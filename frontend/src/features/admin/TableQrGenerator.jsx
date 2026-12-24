@@ -1,22 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { GlassCard } from '../../components/ui/GlassCard';
-import { GoldButton } from '../../components/ui/GoldButton';
+import { Button, Card, SectionTitle, Segments } from './ui';
 import { menuService } from '../../services/menuService';
-import { 
-  QrCode, 
-  Printer, 
-  ExternalLink, 
-  Copy, 
-  Check, 
-  Sparkles, 
-  Plus, 
-  Trash2, 
-  Info, 
-  Smartphone,
-  UtensilsCrossed,
-  ShieldCheck
-} from 'lucide-react';
+import { Printer, ExternalLink, Copy, Check, Info, UtensilsCrossed } from 'lucide-react';
 
 export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
   const dynamicTables = useMemo(() => {
@@ -160,111 +146,48 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
       `}</style>
 
       {/* Screen View Controls (Hidden when printing) */}
-      <div className="no-print" style={{ marginBottom: '28px' }}>
-        <GlassCard style={{ padding: '28px', marginBottom: '24px' }}>
+      <div className="no-print" style={{ marginBottom: '24px' }}>
+        <Card style={{ padding: '24px', marginBottom: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px' }}>
             <div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 14px', borderRadius: '20px', background: 'rgba(212, 175, 55, 0.15)', color: 'var(--accent-gold)', marginBottom: '12px', fontSize: '13px', fontWeight: '700' }}>
-                <QrCode size={16} />
-                <span>Автоопределение столов для гостей</span>
-              </div>
-              <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '26px', color: '#fff', margin: '0 0 8px 0' }}>
-                Генератор QR-кодов для столов
-              </h2>
-              <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: 0, maxWidth: '680px', lineHeight: '1.5' }}>
-                Каждый стол получает свой уникальный QR-код. Гость сканирует его — номер стола определяется автоматически! 
-                При вызове официанта, заказе или запросе счёта гостю <b>больше не нужно искать и вводить свой стол</b>.
-              </p>
+              <SectionTitle hint="Гость сканирует код, и номер стола определяется сам">QR-коды столов</SectionTitle>
             </div>
 
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-              <GoldButton 
-                variant="primary" 
-                size="md" 
+              <Button
+                variant="primary"
+                size="md"
                 icon={Printer}
                 onClick={handlePrint}
                 disabled={Boolean(signError)}
               >
-                Распечатать все QR-коды ({tables.length} столов)
-              </GoldButton>
+                Напечатать {tables.length}
+              </Button>
             </div>
           </div>
 
           {signError && (
-            <p role="alert" style={{ marginTop: '14px', fontSize: '13px', color: '#f87171' }}>
+            <p role="alert" style={{ marginTop: '12px', fontSize: '13px', color: 'var(--bad)' }}>
               Не удалось получить подписи столов: {signError}. Не печатайте эти QR-коды, войдите заново и обновите страницу.
             </p>
           )}
 
-          <div style={{ height: '1px', background: 'rgba(255, 255, 255, 0.08)', margin: '22px 0' }} />
+          <div style={{ height: '1px', background: 'var(--surface-2)', margin: '20px 0' }} />
 
           {/* Configuration Form */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px', alignItems: 'flex-end' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Режим генерации:
-              </label>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {dynamicTables.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setMode('active')}
-                    style={{
-                      flex: '1 1 auto',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      border: mode === 'active' ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
-                      background: mode === 'active' ? 'rgba(212, 175, 55, 0.18)' : 'rgba(255, 255, 255, 0.04)',
-                      color: mode === 'active' ? 'var(--accent-gold)' : '#fff',
-                      fontSize: '13px',
-                      fontWeight: '700',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ✨ Столы из базы ({dynamicTables.length})
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setMode('range')}
-                  style={{
-                    flex: '1 1 auto',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: mode === 'range' ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
-                    background: mode === 'range' ? 'rgba(212, 175, 55, 0.15)' : 'rgba(255, 255, 255, 0.04)',
-                    color: mode === 'range' ? 'var(--accent-gold)' : '#fff',
-                    fontSize: '13px',
-                    fontWeight: '600',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Диапазон (1..N)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('custom')}
-                  style={{
-                    flex: '1 1 auto',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: mode === 'custom' ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
-                    background: mode === 'custom' ? 'rgba(212, 175, 55, 0.15)' : 'rgba(255, 255, 255, 0.04)',
-                    color: mode === 'custom' ? 'var(--accent-gold)' : '#fff',
-                    fontSize: '13px',
-                    fontWeight: '600',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Свои зоны и VIP
-                </button>
-              </div>
+              <Segments label="Какие столы печатать" value={mode} onChange={setMode} items={[
+                ...(dynamicTables.length > 0 ? [{ id: 'active', label: 'Столы заведения', count: dynamicTables.length }] : []),
+                { id: 'range', label: 'По порядку' },
+                { id: 'custom', label: 'Свой список' }
+              ]} />
             </div>
 
             {mode === 'range' ? (
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Количество столов:
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                  Количество столов
                 </label>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                   <input
@@ -273,16 +196,7 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
                     max="100"
                     value={tableCount}
                     onChange={(e) => setTableCount(e.target.value)}
-                    style={{
-                      flex: 1,
-                      backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      color: '#fff',
-                      fontSize: '14px',
-                      fontWeight: '700'
-                    }}
+                    className="ad-input" style={{ flex: 1 }}
                   />
                   <div style={{ display: 'flex', gap: '4px' }}>
                     {[10, 20, 30].map((num) => (
@@ -290,15 +204,7 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
                         key={num}
                         type="button"
                         onClick={() => setTableCount(num)}
-                        style={{
-                          background: 'rgba(255, 255, 255, 0.06)',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
-                          color: 'var(--text-muted)',
-                          borderRadius: '8px',
-                          padding: '10px 12px',
-                          fontSize: '12px',
-                          cursor: 'pointer'
-                        }}
+                        className="ad-btn outline small"
                       >
                         {num}
                       </button>
@@ -306,109 +212,83 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : mode === 'custom' && (
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Номера столов через запятую:
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                  Номера столов через запятую
                 </label>
                 <input
                   type="text"
                   value={customTablesStr}
                   onChange={(e) => setCustomTablesStr(e.target.value)}
                   placeholder="1, 2, 3, VIP-1, VIP-2, Терраса-1"
-                  style={{
-                    width: '100%',
-                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '10px',
-                    padding: '10px 14px',
-                    color: '#fff',
-                    fontSize: '14px'
-                  }}
+                  className="ad-input"
                 />
               </div>
             )}
           </div>
 
           {/* Public Base URL / Network IP configuration */}
-          <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+          <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Smartphone size={14} style={{ color: 'var(--accent-gold)' }} />
-                <span>Публичный адрес меню (для QR-кодов столов):</span>
+              <label style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>Адрес сайта в QR-кодах</span>
               </label>
               {typeof window !== 'undefined' && (
                 <button
                   type="button"
                   onClick={() => handleDomainChange(window.location.origin)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--accent-gold)',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    textDecoration: 'underline'
-                  }}
+                  className="ad-btn outline small"
                 >
-                  Сбросить на {window.location.origin}
+                  Вернуть текущий адрес
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 value={customDomain}
                 onChange={(e) => handleDomainChange(e.target.value)}
                 placeholder="https://menu.myelegantrestaurant.com или http://192.168.1.50:3033"
-                style={{
-                  flex: '1 1 320px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                  border: isLocalhost ? '1px solid rgba(245, 158, 11, 0.5)' : '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: '10px',
-                  padding: '10px 14px',
-                  color: '#fff',
-                  fontSize: '13px',
-                  fontFamily: 'monospace'
-                }}
+                className="ad-input" style={{ flex: '1 1 320px', fontFamily: 'monospace' }}
               />
               <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Итоговая ссылка стола 1: <code style={{ color: 'var(--accent-gold)' }}>{baseUrl}?table=1</code>
+                Ссылка стола 1: <code style={{ color: 'var(--accent-gold)' }}>{baseUrl}?table=1</code>
               </span>
             </div>
 
             {isLocalhost && (
               <div
                 style={{
-                  marginTop: '10px',
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                  border: '1px solid rgba(245, 158, 11, 0.35)',
-                  borderRadius: '10px',
-                  padding: '10px 14px',
+                  marginTop: '8px',
+                  backgroundColor: 'var(--warn-soft)',
+                  border: '1px solid var(--warn-line)',
+                  borderRadius: '8px',
+                  padding: '8px 12px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
                   fontSize: '12px',
-                  color: '#fbbf24'
+                  color: 'var(--warn)'
                 }}
               >
                 <Info size={16} style={{ flexShrink: 0 }} />
                 <span>
-                  Внимание: указан <b>localhost</b>. Телефоны гостей не смогут открыть локалхост компьютера! 
-                  Для печати в зале укажите IP-адрес сервера в Wi-Fi сети заведения (например, <code>http://192.168.1.50:3033</code>) или публичный домен.
+                  Адрес localhost открывается только на этом компьютере. Укажите домен или IP-адрес сервера в сети заведения, например <code>http://192.168.1.50:3033</code>
                 </span>
               </div>
             )}
           </div>
-        </GlassCard>
+        </Card>
       </div>
 
       {/* Grid of Table QR Cards (Visible on screen and styled for print) */}
-      <div 
-        className="print-area" 
-        style={{ 
-          display: 'grid', 
-          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', 
-          gap: '24px' 
+      <div
+        className="print-area"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+          gap: '24px'
         }}
       >
         {tables.map((tableNum) => {
@@ -420,12 +300,11 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
               key={tableNum}
               className="print-card"
               style={{
-                backgroundColor: 'rgba(20, 20, 26, 0.85)',
-                border: '1px solid rgba(212, 175, 55, 0.35)',
-                borderRadius: '20px',
+                backgroundColor: 'var(--card)',
+                border: '1px solid var(--line-strong)',
+                borderRadius: '8px',
                 padding: '24px',
                 textAlign: 'center',
-                boxShadow: '0 8px 32px rgba(0, 0, 0, 0.45)',
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
@@ -437,76 +316,59 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: 'var(--accent-gold)', marginBottom: '6px' }}>
                   <UtensilsCrossed size={16} />
-                  <span style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600' }}>
                     {restaurantName}
                   </span>
                 </div>
 
-                <div 
-                  style={{ 
-                    fontFamily: 'var(--font-serif)', 
-                    fontSize: '28px', 
-                    fontWeight: '800', 
-                    color: '#ffffff',
-                    margin: '4px 0 14px 0',
-                    letterSpacing: '0.02em'
+                <div
+                  style={{
+                    fontSize: '20px',
+                    fontWeight: '600',
+                    color: 'var(--text-main)',
+                    margin: '4px 0 12px 0',
                   }}
                 >
-                  СТОЛ <span style={{ color: 'var(--accent-gold)' }}>№{tableNum}</span>
+                  Стол <span style={{ color: 'var(--accent-gold)' }}>№{tableNum}</span>
                 </div>
 
                 {/* QR Code with white background for maximum contrast & scannability */}
-                <div 
-                  style={{ 
-                    display: 'inline-block', 
-                    background: '#ffffff', 
-                    padding: '14px', 
-                    borderRadius: '16px', 
-                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.35)',
-                    marginBottom: '14px'
+                <div
+                  style={{
+                    display: 'inline-block',
+                    background: '#ffffff',
+                    padding: '12px',
+                    borderRadius: '12px',
+                    marginBottom: '12px'
                   }}
                 >
-                  <QRCodeSVG 
-                    value={tableUrl} 
-                    size={160} 
-                    level="H" 
+                  <QRCodeSVG
+                    value={tableUrl}
+                    size={160}
+                    level="H"
                     includeMargin={false}
                   />
                 </div>
 
-                <div style={{ fontSize: '12px', fontWeight: '600', color: '#ffffff', marginBottom: '4px' }}>
-                  📱 Наведите камеру смартфона
+                <div style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-main)', marginBottom: '4px' }}>
+                  Наведите камеру телефона
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: '1.4', marginBottom: '16px' }}>
-                  Меню с живым видео • Вызов официанта • Заказ & Счёт
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.4', marginBottom: '16px' }}>
+                  Меню, заказ, вызов официанта и счёт
                 </div>
               </div>
 
               {/* Action buttons (Screen Only) */}
-              <div className="no-print" style={{ display: 'flex', gap: '8px', paddingTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <a 
-                  href={tableUrl} 
-                  target="_blank" 
-                  rel="noreferrer" 
+              <div className="no-print" style={{ display: 'flex', gap: '8px', paddingTop: '12px', borderTop: '1px solid var(--line)' }}>
+                <a
+                  href={tableUrl}
+                  target="_blank"
+                  rel="noreferrer"
                   style={{ flex: 1, textDecoration: 'none' }}
                 >
                   <button
                     type="button"
-                    style={{
-                      width: '100%',
-                      background: 'rgba(212, 175, 55, 0.15)',
-                      border: '1px solid var(--accent-gold)',
-                      color: 'var(--accent-gold)',
-                      borderRadius: '10px',
-                      padding: '8px 10px',
-                      fontSize: '12px',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px'
-                    }}
+                    className="ad-btn outline small" style={{ width: '100%' }}
                   >
                     <ExternalLink size={13} />
                     <span>Открыть</span>
@@ -517,10 +379,10 @@ export const TableQrGenerator = ({ restaurant, availableTables = [] }) => {
                   type="button"
                   onClick={() => handleCopy(tableNum)}
                   style={{
-                    background: isCopied ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.06)',
-                    border: isCopied ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.12)',
-                    color: isCopied ? '#10b981' : '#fff',
-                    borderRadius: '10px',
+                    background: isCopied ? 'var(--good-soft)' : 'var(--surface-2)',
+                    border: isCopied ? '1px solid var(--good)' : '1px solid var(--line-strong)',
+                    color: isCopied ? 'var(--good)' : 'var(--text-main)',
+                    borderRadius: '8px',
                     padding: '8px 12px',
                     fontSize: '12px',
                     cursor: 'pointer',

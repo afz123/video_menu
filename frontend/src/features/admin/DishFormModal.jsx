@@ -1,23 +1,9 @@
 import React, { useState } from 'react';
-import { GlassCard } from '../../components/ui/GlassCard';
-import { GoldButton } from '../../components/ui/GoldButton';
+import { Banner, Button, Card, Switch, notify } from './ui';
 import { VideoDropzone } from './VideoDropzone';
 import { menuService } from '../../services/menuService';
 import { AVAILABLE_LANGUAGES } from '../../context/LanguageContext';
-import {
-  X,
-  Check,
-  Sparkles,
-  Globe,
-  Plus,
-  Flame,
-  Scale,
-  AlertCircle,
-  HelpCircle,
-  Wine,
-  ChevronDown,
-  Search
-} from 'lucide-react';
+import { X, Check, Plus, ChevronDown, Search } from 'lucide-react';
 
 export const DishFormModal = ({
   restaurantId,
@@ -197,7 +183,7 @@ export const DishFormModal = ({
       setDescriptions(newDescs);
       setIngredients(newIngrs);
       setServings(newServs);
-      setTranslateSuccessMsg(`✨ Успешно переведено на ${targetLangs.length} ${targetLangs.length === 1 ? 'язык' : 'языка'}!`);
+      setTranslateSuccessMsg(`Переведено, языков: ${targetLangs.length}. Проверьте перевод`);
       setTimeout(() => setTranslateSuccessMsg(null), 4000);
     } catch (err) {
       console.error('Translation error:', err);
@@ -211,7 +197,7 @@ export const DishFormModal = ({
     e.preventDefault();
 
     if (!categoryId) {
-      setError('Пожалуйста, выберите раздел для блюда (сначала создайте раздел во вкладке «Управление разделами»)');
+      setError('Пожалуйста, выберите раздел для блюда (сначала создайте раздел во вкладке «Разделы меню»)');
       return;
     }
 
@@ -307,8 +293,7 @@ export const DishFormModal = ({
 
   const currentLangMeta = AVAILABLE_LANGUAGES.find((l) => l.code === selectedLang) || {
     code: selectedLang,
-    label: selectedLang.toUpperCase(),
-    flag: '🌐'
+    label: selectedLang.toUpperCase()
   };
 
   return (
@@ -319,7 +304,6 @@ export const DishFormModal = ({
         inset: 0,
         zIndex: 100,
         backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        backdropFilter: 'blur(20px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -330,72 +314,35 @@ export const DishFormModal = ({
         onClick={(e) => e.stopPropagation()}
         style={{ width: '100%', maxWidth: '720px', maxHeight: '92vh', overflowY: 'auto' }}
       >
-        <GlassCard style={{ padding: '32px' }}>
+        <Card style={{ padding: '24px' }}>
           {/* Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
             <div>
-              <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', color: '#fff', margin: 0 }}>
-                {dishToEdit ? 'Редактировать блюдо' : 'Новое видео-блюдо'}
+              <h2 style={{ fontSize: '20px', color: 'var(--text-main)', margin: 0 }}>
+                {dishToEdit ? 'Блюдо' : 'Новое блюдо'}
               </h2>
-              <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 0' }}>
-                Заполните название и описание, прикрепите вертикальное видео и укажите характеристики.
-              </p>
             </div>
             <button
               onClick={onClose}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-                padding: '4px'
-              }}
+              className="ad-icon"
             >
               <X size={24} />
             </button>
           </div>
 
           {error && (
-            <div
-              style={{
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                color: '#f87171',
-                padding: '12px 16px',
-                borderRadius: '12px',
-                fontSize: '14px',
-                marginBottom: '20px'
-              }}
-            >
-              {error}
-            </div>
+            <div style={{ marginBottom: '20px' }}><Banner>{error}</Banner></div>
           )}
 
           {translateSuccessMsg && (
-            <div
-              style={{
-                backgroundColor: 'rgba(212, 175, 55, 0.15)',
-                border: '1px solid rgba(212, 175, 55, 0.4)',
-                color: 'var(--accent-gold)',
-                padding: '12px 16px',
-                borderRadius: '12px',
-                fontSize: '14px',
-                marginBottom: '20px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
-            >
-              <Sparkles size={16} />
-              <span>{translateSuccessMsg}</span>
-            </div>
+            <div style={{ marginBottom: '20px' }}><Banner kind="good">{translateSuccessMsg}</Banner></div>
           )}
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             {/* Step 1: Video */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                1. Вертикальное видео блюда (Reels 9:16)
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', marginBottom: '8px' }}>
+                Видео или фото
               </label>
               <VideoDropzone
                 currentMediaId={mediaId}
@@ -406,16 +353,13 @@ export const DishFormModal = ({
             {/* Step 2: Multilingual Content */}
             <div
               style={{
-                backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                borderRadius: '16px',
-                padding: '20px'
+                borderTop: '1px solid var(--line)',
+                paddingTop: '20px'
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '700', color: 'var(--accent-gold)', textTransform: 'uppercase', letterSpacing: '0.1em', margin: 0 }}>
-                  <Globe size={15} />
-                  <span>2. Название и описание на разных языках</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', margin: 0 }}>
+                  <span>Название и описание</span>
                 </label>
 
                 {/* Magic Auto-Translate Button */}
@@ -423,25 +367,10 @@ export const DishFormModal = ({
                   type="button"
                   disabled={isTranslating}
                   onClick={handleAutoTranslate}
-                  style={{
-                    background: isTranslating ? 'rgba(212, 175, 55, 0.1)' : 'var(--accent-gold-gradient)',
-                    border: 'none',
-                    borderRadius: '20px',
-                    padding: '6px 14px',
-                    color: isTranslating ? 'var(--accent-gold)' : '#09090b',
-                    fontSize: '12px',
-                    fontWeight: '700',
-                    cursor: isTranslating ? 'wait' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: '0 2px 10px rgba(212, 175, 55, 0.25)',
-                    transition: 'all 0.2s ease'
-                  }}
+                  className="ad-btn outline small"
                   title="Перевести название и описание с текущего языка на все остальные языки"
                 >
-                  <Sparkles size={14} />
-                  <span>{isTranslating ? 'Перевожу...' : '✨ Автоперевод на все языки'}</span>
+                  <span>{isTranslating ? 'Перевожу…' : 'Перевести на остальные'}</span>
                 </button>
               </div>
 
@@ -450,8 +379,7 @@ export const DishFormModal = ({
                 {activeLangs.map((langCode) => {
                   const meta = AVAILABLE_LANGUAGES.find((l) => l.code === langCode) || {
                     code: langCode,
-                    label: langCode.toUpperCase(),
-                    flag: '🌐'
+                    label: langCode.toUpperCase()
                   };
                   const isSelected = selectedLang === langCode;
                   const isFilled = Boolean(
@@ -467,21 +395,20 @@ export const DishFormModal = ({
                       type="button"
                       onClick={() => setSelectedLang(langCode)}
                       style={{
-                        backgroundColor: isSelected ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.05)',
-                        color: isSelected ? '#09090b' : 'var(--text-main)',
-                        border: isSelected ? 'none' : '1px solid rgba(255, 255, 255, 0.1)',
-                        borderRadius: '10px',
-                        padding: '7px 14px',
+                        backgroundColor: isSelected ? 'var(--accent-gold)' : 'var(--surface-2)',
+                        color: isSelected ? 'var(--on-accent)' : 'var(--text-main)',
+                        border: isSelected ? 'none' : '1px solid var(--line)',
+                        borderRadius: '8px',
+                        padding: '8px 12px',
                         fontSize: '13px',
-                        fontWeight: isSelected ? '700' : '500',
+                        fontWeight: isSelected ? '600' : '500',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
-                        transition: 'all 0.2s ease'
+                        transition: 'background-color .15s, border-color .15s, color .15s'
                       }}
                     >
-                      <span>{meta.flag}</span>
                       <span>{meta.label}</span>
                       {isFilled && (
                         <span
@@ -489,7 +416,7 @@ export const DishFormModal = ({
                             width: '6px',
                             height: '6px',
                             borderRadius: '50%',
-                            backgroundColor: isSelected ? '#09090b' : '#4ade80'
+                            backgroundColor: isSelected ? 'var(--card)' : 'var(--good)'
                           }}
                         />
                       )}
@@ -503,22 +430,10 @@ export const DishFormModal = ({
                     <button
                       type="button"
                       onClick={() => setIsAddLangOpen(!isAddLangOpen)}
-                      style={{
-                        backgroundColor: 'transparent',
-                        border: '1px dashed rgba(212, 175, 55, 0.4)',
-                        color: 'var(--accent-gold)',
-                        borderRadius: '10px',
-                        padding: '7px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
+                      className="ad-btn outline small"
                     >
                       <Plus size={13} />
-                      <span>+ Язык</span>
+                      <span>Язык</span>
                     </button>
 
                     {isAddLangOpen && (
@@ -529,11 +444,10 @@ export const DishFormModal = ({
                           left: 0,
                           marginTop: '6px',
                           zIndex: 50,
-                          backgroundColor: '#16161e',
-                          border: '1px solid rgba(255, 255, 255, 0.15)',
-                          borderRadius: '12px',
+                          backgroundColor: 'var(--bg-surface-elevated)',
+                          border: '1px solid var(--line-strong)',
+                          borderRadius: '8px',
                           padding: '6px',
-                          boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
                           display: 'grid',
                           gridTemplateColumns: 'repeat(2, 1fr)',
                           gap: '4px',
@@ -550,8 +464,8 @@ export const DishFormModal = ({
                             style={{
                               background: 'transparent',
                               border: 'none',
-                              color: '#fff',
-                              padding: '8px 10px',
+                              color: 'var(--text-main)',
+                              padding: '8px 8px',
                               textAlign: 'left',
                               fontSize: '12px',
                               borderRadius: '8px',
@@ -560,10 +474,9 @@ export const DishFormModal = ({
                               alignItems: 'center',
                               gap: '6px'
                             }}
-                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(212, 175, 55, 0.15)')}
+                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-3)')}
                             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                           >
-                            <span>{l.flag}</span>
                             <span>{l.label}</span>
                           </button>
                         ))}
@@ -574,10 +487,10 @@ export const DishFormModal = ({
               </div>
 
               {/* Title & Description for Active Language */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12px', color: '#fff', marginBottom: '6px', fontWeight: '600' }}>
-                    Название блюда ({currentLangMeta.flag} {currentLangMeta.label}) *
+                  <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-main)', marginBottom: '6px', fontWeight: '500' }}>
+                    Название ({currentLangMeta.label})
                   </label>
                   <input
                     type="text"
@@ -585,123 +498,75 @@ export const DishFormModal = ({
                     placeholder={`Например: ${selectedLang === 'en' ? 'Prime Ribeye Steak' : selectedLang === 'tj' ? 'Стейки Рибай' : 'Фирменный стейк Рибай'}`}
                     value={names[selectedLang] || ''}
                     onChange={(e) => setNames({ ...names, [selectedLang]: e.target.value })}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '12px 14px',
-                      color: '#fff',
-                      fontSize: '14px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
                 </div>
 
                 {/* 1. Short Description */}
                 <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff', marginBottom: '6px', fontWeight: '600' }}>
-                    <span>📝 Краткое описание блюда</span>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: '400' }}>({currentLangMeta.flag} {currentLangMeta.label})</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-main)', marginBottom: '6px', fontWeight: '500' }}>
+                    <span>Короткое описание</span>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: '400' }}>({currentLangMeta.label})</span>
                   </label>
                   <input
                     type="text"
                     placeholder={`Например: ${selectedLang === 'en' ? 'Tender New Zealand lamb rack in crispy pistachio crust' : selectedLang === 'tj' ? 'Караи барраи Зеландияи Нав дар қишри писта' : 'Нежное каре ягненка в хрустящей фисташковой корочке'}`}
                     value={descriptions[selectedLang] || ''}
                     onChange={(e) => setDescriptions({ ...descriptions, [selectedLang]: e.target.value })}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '12px 14px',
-                      color: '#fff',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
                 </div>
 
                 {/* 2. Ingredients / Composition */}
                 <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff', marginBottom: '6px', fontWeight: '600' }}>
-                    <span>🌿 Состав и ингредиенты</span>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: '400' }}>({currentLangMeta.flag} {currentLangMeta.label})</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-main)', marginBottom: '6px', fontWeight: '500' }}>
+                    <span>Состав</span>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: '400' }}>({currentLangMeta.label})</span>
                   </label>
                   <input
                     type="text"
                     placeholder={`Например: ${selectedLang === 'en' ? 'Rack of lamb, pistachios, celery puree, rosemary, juniper berries' : selectedLang === 'tj' ? 'Гӯшти барра, писта, пюре аз карафс, розмарин, меваҳои арча' : 'Каре ягненка, фисташки, пюре из печеного сельдерея, розмарин, можжевеловые ягоды'}`}
                     value={ingredients[selectedLang] || ''}
                     onChange={(e) => setIngredients({ ...ingredients, [selectedLang]: e.target.value })}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '12px 14px',
-                      color: '#fff',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
                 </div>
 
                 {/* 3. Serving & Presentation */}
                 <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff', marginBottom: '6px', fontWeight: '600' }}>
-                    <span>🍽️ Особенности подачи и сервировка</span>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: '400' }}>({currentLangMeta.flag} {currentLangMeta.label})</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-main)', marginBottom: '6px', fontWeight: '500' }}>
+                    <span>Подача</span>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: '400' }}>({currentLangMeta.label})</span>
                   </label>
                   <input
                     type="text"
                     placeholder={`Например: ${selectedLang === 'en' ? 'Served hot with signature juniper demi-glace sauce and fresh greens' : selectedLang === 'tj' ? 'Бо чошнии махсуси демиглас ва кабудии тоза гарм пешкаш мешавад' : 'Подается горячим с можжевеловым соусом демиглас и микрозеленью'}`}
                     value={servings[selectedLang] || ''}
                     onChange={(e) => setServings({ ...servings, [selectedLang]: e.target.value })}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '12px 14px',
-                      color: '#fff',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
                 </div>
-
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  💡 Совет: Заполните название и описание на одном удобном языке и нажмите кнопку <b>«✨ Автоперевод на все языки»</b> выше.
-                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Заполните один язык и нажмите «Перевести на остальные»</div>
               </div>
             </div>
 
             {/* Step 3: Category */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                3. Раздел меню (Категория) *
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', marginBottom: '8px' }}>
+                Раздел меню
               </label>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
-                style={{
-                  width: '100%',
-                  backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  borderRadius: '10px',
-                  padding: '12px 14px',
-                  color: '#fff',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
+                className="ad-input"
               >
                 {categories.length === 0 ? (
-                  <option value="" disabled style={{ background: '#121218' }}>
+                  <option value="" disabled style={{ background: 'var(--card)' }}>
                     Сначала создайте раздел во вкладке «Управление разделами»
                   </option>
                 ) : (
                   categories.map((c) => (
-                    <option key={c.id} value={c.id} style={{ background: '#121218' }}>
+                    <option key={c.id} value={c.id} style={{ background: 'var(--card)' }}>
                       {c.name?.ru || c.name?.en || 'Раздел'} ({c.dishes?.length || 0} блюд)
                     </option>
                   ))
@@ -711,15 +576,15 @@ export const DishFormModal = ({
 
             {/* Step 4: Price, Weight, Calories & Allergens */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                4. Стоимость и характеристики блюда
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', marginBottom: '8px' }}>
+                Цена и порция
               </label>
 
               {/* Row 1: Price, Currency, Weight */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1.5fr', gap: '12px', marginBottom: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1.5fr', gap: '12px', marginBottom: '12px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    Стоимость *
+                  <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Цена
                   </label>
                   <input
                     type="number"
@@ -728,62 +593,32 @@ export const DishFormModal = ({
                     required
                     value={price}
                     onChange={(e) => setPrice(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      color: '#fff',
-                      fontSize: '14px',
-                      fontWeight: '600',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                     Валюта
                   </label>
                   <input
                     type="text"
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      color: '#fff',
-                      fontSize: '14px',
-                      textAlign: 'center',
-                      fontWeight: '600',
-                      outline: 'none'
-                    }}
+                    className="ad-input" style={{ textAlign: 'center' }}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    Выход / Вес порции
+                  <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    Вес порции
                   </label>
                   <input
                     type="text"
-                    placeholder="напр. 350 г или 300 мл"
+                    placeholder="350 г"
                     value={weightInfo}
                     onChange={(e) => setWeightInfo(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      color: '#fff',
-                      fontSize: '14px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
                 </div>
               </div>
@@ -791,53 +626,33 @@ export const DishFormModal = ({
               {/* Row 2: Calories (Explicitly Optional!) & Allergens */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    <Flame size={12} style={{ color: '#f59e0b' }} />
-                    <span>Калории (опционально)</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <span>Калории</span>
                   </label>
                   <input
                     type="text"
-                    placeholder="Пусто (или напр. 580 ккал)"
+                    placeholder="580 ккал"
                     value={caloriesInfo}
                     onChange={(e) => setCaloriesInfo(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      color: '#fff',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
-                  <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.4)', marginTop: '2px', display: 'block' }}>
-                    Оставьте пустым, чтобы не показывать калории
+                  <span style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+                    Пустое поле гость не увидит
                   </span>
                 </div>
 
                 <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    <AlertCircle size={12} style={{ color: '#f59e0b' }} />
-                    <span>Аллергены (опционально)</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <span>Аллергены</span>
                   </label>
                   <input
                     type="text"
-                    placeholder="напр. орехи, лактоза, глютен"
+                    placeholder="орехи, лактоза"
                     value={allergens}
                     onChange={(e) => setAllergens(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      color: '#fff',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
+                    className="ad-input"
                   />
-                  <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.4)', marginTop: '2px', display: 'block' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
                     Через запятую
                   </span>
                 </div>
@@ -846,18 +661,18 @@ export const DishFormModal = ({
 
             {/* Step 5: Badges, Modifiers & Pairings */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                5. Маркетинговые бейджи, Модификаторы и Рекомендации
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', marginBottom: '8px' }}>
+                Метки, напиток и добавки
               </label>
 
               {/* Dynamic Badges */}
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '12px', padding: '14px', marginBottom: '12px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div style={{ fontSize: '12px', fontWeight: '600', color: '#fff', marginBottom: '8px' }}>
-                  🏷️ Динамические бейджи блюда
+              <div style={{ paddingTop: '12px', marginTop: '12px', borderTop: '1px solid var(--line)' }}>
+                <div style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-main)', marginBottom: '8px' }}>
+                  Метки на видео
                 </div>
 
                 {/* Active badges list */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
                   {badges.map((b, idx) => (
                     <span
                       key={idx}
@@ -865,49 +680,41 @@ export const DishFormModal = ({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
-                        background: 'rgba(212, 175, 55, 0.18)',
-                        border: '1px solid rgba(212, 175, 55, 0.4)',
+                        background: 'var(--accent-soft)',
+                        border: '1px solid var(--line-strong)',
                         color: 'var(--accent-gold)',
-                        padding: '4px 10px',
-                        borderRadius: '20px',
+                        padding: '4px 8px',
+                        borderRadius: '8px',
                         fontSize: '12px',
-                        fontWeight: '600'
+                        fontWeight: '500'
                       }}
                     >
                       {b}
                       <button
                         type="button"
                         onClick={() => setBadges(badges.filter((_, i) => i !== idx))}
-                        style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 0, fontSize: '14px', lineHeight: 1 }}
+                        className="ad-icon" aria-label="Убрать"
                       >
-                        ×
+                        <X size={14} strokeWidth={1.5} />
                       </button>
                     </span>
                   ))}
                   {badges.length === 0 && (
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Нет добавленных бейджей</span>
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Меток нет</span>
                   )}
                 </div>
 
                 {/* Quick chip suggestions */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', alignSelf: 'center' }}>Быстрый выбор:</span>
-                  {['Хит', 'Выбор Шефа', 'NEW', 'Острое 🌶️', 'Премиум', 'Авторское', 'Десерт от Шефа', 'Signature Cocktail'].map((tag) => (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', alignSelf: 'center' }}>Частые</span>
+                  {['Хит', 'Выбор Шефа', 'NEW', 'Острое', 'Премиум', 'Авторское'].map((tag) => (
                     <button
                       key={tag}
                       type="button"
                       onClick={() => {
                         if (!badges.includes(tag)) setBadges([...badges, tag]);
                       }}
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.05)',
-                        border: '1px solid rgba(255, 255, 255, 0.1)',
-                        color: '#fff',
-                        borderRadius: '14px',
-                        padding: '3px 8px',
-                        fontSize: '11px',
-                        cursor: 'pointer'
-                      }}
+                      className="ad-btn outline small"
                     >
                       + {tag}
                     </button>
@@ -918,7 +725,7 @@ export const DishFormModal = ({
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     type="text"
-                    placeholder="Создать свой бейдж (например: 'Осталось 3 порции')"
+                    placeholder="Своя метка, например «Осталось 3 порции»"
                     value={newBadgeText}
                     onChange={(e) => setNewBadgeText(e.target.value)}
                     onKeyDown={(e) => {
@@ -930,15 +737,7 @@ export const DishFormModal = ({
                         }
                       }
                     }}
-                    style={{
-                      flex: 1,
-                      backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                      border: '1px solid rgba(255, 255, 255, 0.12)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: '#fff',
-                      fontSize: '12px'
-                    }}
+                    className="ad-input" style={{ flex: 1 }}
                   />
                   <button
                     type="button"
@@ -948,16 +747,7 @@ export const DishFormModal = ({
                         setNewBadgeText('');
                       }
                     }}
-                    style={{
-                      backgroundColor: 'var(--accent-gold)',
-                      border: 'none',
-                      color: '#000',
-                      borderRadius: '8px',
-                      padding: '8px 14px',
-                      fontSize: '12px',
-                      fontWeight: '700',
-                      cursor: 'pointer'
-                    }}
+                    className="ad-btn primary small"
                   >
                     Добавить
                   </button>
@@ -965,30 +755,17 @@ export const DishFormModal = ({
               </div>
 
               {/* Food Pairing / Sommelier Suggestion */}
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '12px', padding: '14px', marginBottom: '12px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+              <div style={{ paddingTop: '12px', marginTop: '12px', borderTop: '1px solid var(--line)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '700', color: '#fff' }}>
-                    <Wine size={15} color="var(--accent-gold)" />
-                    <span>Рекомендация / Food Pairing</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: 'var(--text-main)' }}>
+                    <span>Подходящий напиток</span>
                   </label>
                   {allDishes.length > 0 && (
                     <div style={{ position: 'relative' }}>
                       <button
                         type="button"
                         onClick={() => setIsPairingSelectOpen(!isPairingSelectOpen)}
-                        style={{
-                          background: 'rgba(212, 175, 55, 0.15)',
-                          border: '1px solid rgba(212, 175, 55, 0.3)',
-                          borderRadius: '6px',
-                          color: 'var(--accent-gold)',
-                          padding: '4px 8px',
-                          fontSize: '11px',
-                          fontWeight: '600',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
+                        className="ad-btn outline small"
                       >
                         <span>Выбрать из меню</span>
                         <ChevronDown size={12} />
@@ -1002,10 +779,9 @@ export const DishFormModal = ({
                             top: '100%',
                             marginTop: '6px',
                             width: '320px',
-                            backgroundColor: '#18181b',
-                            border: '1px solid rgba(212, 175, 55, 0.3)',
-                            borderRadius: '10px',
-                            boxShadow: '0 12px 35px rgba(0,0,0,0.65)',
+                            backgroundColor: 'var(--bg-surface-elevated)',
+                            border: '1px solid var(--line-strong)',
+                            borderRadius: '8px',
                             zIndex: 100,
                             padding: '8px',
                             display: 'flex',
@@ -1014,13 +790,13 @@ export const DishFormModal = ({
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px' }}>
-                            <span style={{ fontSize: '12px', fontWeight: '700', color: '#fff' }}>
+                            <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-main)' }}>
                               Выбор из меню
                             </span>
                             <button
                               type="button"
                               onClick={() => setIsPairingSelectOpen(false)}
-                              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px' }}
+                              className="ad-icon"
                             >
                               <X size={14} />
                             </button>
@@ -1032,13 +808,13 @@ export const DishFormModal = ({
                               type="button"
                               onClick={() => setPairingCategoryFilter('all')}
                               style={{
-                                background: pairingCategoryFilter === 'all' ? 'var(--accent-gold)' : 'rgba(255,255,255,0.06)',
-                                color: pairingCategoryFilter === 'all' ? '#09090b' : 'var(--text-main)',
+                                background: pairingCategoryFilter === 'all' ? 'var(--accent-gold)' : 'var(--surface-2)',
+                                color: pairingCategoryFilter === 'all' ? 'var(--on-accent)' : 'var(--text-main)',
                                 border: 'none',
-                                borderRadius: '12px',
-                                padding: '4px 10px',
-                                fontSize: '11px',
-                                fontWeight: '600',
+                                borderRadius: '8px',
+                                padding: '4px 8px',
+                                fontSize: '12px',
+                                fontWeight: '500',
                                 cursor: 'pointer',
                                 whiteSpace: 'nowrap'
                               }}
@@ -1054,13 +830,13 @@ export const DishFormModal = ({
                                   type="button"
                                   onClick={() => setPairingCategoryFilter(String(cat.id))}
                                   style={{
-                                    background: isCatActive ? 'var(--accent-gold)' : 'rgba(255,255,255,0.06)',
-                                    color: isCatActive ? '#09090b' : 'var(--text-main)',
+                                    background: isCatActive ? 'var(--accent-gold)' : 'var(--surface-2)',
+                                    color: isCatActive ? 'var(--on-accent)' : 'var(--text-main)',
                                     border: 'none',
-                                    borderRadius: '12px',
-                                    padding: '4px 10px',
-                                    fontSize: '11px',
-                                    fontWeight: '600',
+                                    borderRadius: '8px',
+                                    padding: '4px 8px',
+                                    fontSize: '12px',
+                                    fontWeight: '500',
                                     cursor: 'pointer',
                                     whiteSpace: 'nowrap'
                                   }}
@@ -1079,15 +855,7 @@ export const DishFormModal = ({
                               placeholder="Быстрый поиск блюда или напитка..."
                               value={pairingSearchQuery}
                               onChange={(e) => setPairingSearchQuery(e.target.value)}
-                              style={{
-                                width: '100%',
-                                backgroundColor: 'rgba(10, 10, 14, 0.9)',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
-                                borderRadius: '6px',
-                                padding: '6px 8px 6px 26px',
-                                color: '#fff',
-                                fontSize: '11px'
-                              }}
+                              className="ad-input" style={{ padding: '6px 8px 6px 24px' }}
                             />
                           </div>
 
@@ -1121,11 +889,11 @@ export const DishFormModal = ({
                                     style={{
                                       width: '100%',
                                       textAlign: 'left',
-                                      padding: '7px 10px',
+                                      padding: '8px 8px',
                                       background: 'transparent',
                                       border: 'none',
                                       borderRadius: '6px',
-                                      color: '#fff',
+                                      color: 'var(--text-main)',
                                       fontSize: '12px',
                                       cursor: 'pointer',
                                       display: 'flex',
@@ -1133,20 +901,20 @@ export const DishFormModal = ({
                                       alignItems: 'center',
                                       transition: 'background 0.15s'
                                     }}
-                                    onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.08)')}
+                                    onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface-3)')}
                                     onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                                   >
                                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '200px' }}>
                                       {dName}
                                     </span>
-                                    <span style={{ color: 'var(--accent-gold)', fontWeight: '700', fontSize: '11px', flexShrink: 0 }}>
+                                    <span style={{ color: 'var(--accent-gold)', fontWeight: '600', fontSize: '12px', flexShrink: 0 }}>
                                       {d.price} {d.currency || currency}
                                     </span>
                                   </button>
                                 );
                               })}
                             {allDishes.filter((d) => d.id !== dishToEdit?.id && (pairingCategoryFilter === 'all' || String(d.category_id) === pairingCategoryFilter)).length === 0 && (
-                              <div style={{ padding: '12px', textAlign: 'center', fontSize: '11px', color: 'var(--text-muted)' }}>
+                              <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                                 В этом разделе нет позиций
                               </div>
                             )}
@@ -1157,22 +925,14 @@ export const DishFormModal = ({
                   )}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '8px' }}>
                   <div>
                     <input
                       type="text"
-                      placeholder="Название напитка (напр. Бокал Malbec)"
+                      placeholder="Например, бокал Malbec"
                       value={pairingTitle}
                       onChange={(e) => setPairingTitle(e.target.value)}
-                      style={{
-                        width: '100%',
-                        backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        borderRadius: '8px',
-                        padding: '10px 12px',
-                        color: '#fff',
-                        fontSize: '13px'
-                      }}
+                      className="ad-input"
                     />
                   </div>
                   <div style={{ position: 'relative' }}>
@@ -1182,15 +942,7 @@ export const DishFormModal = ({
                       placeholder="Цена"
                       value={pairingPrice}
                       onChange={(e) => setPairingPrice(e.target.value)}
-                      style={{
-                        width: '100%',
-                        backgroundColor: 'rgba(10, 10, 14, 0.8)',
-                        border: '1px solid rgba(255, 255, 255, 0.12)',
-                        borderRadius: '8px',
-                        padding: '10px 38px 10px 12px',
-                        color: '#fff',
-                        fontSize: '13px'
-                      }}
+                      className="ad-input" style={{ padding: '8px 36px 8px 12px' }}
                     />
                     <span
                       style={{
@@ -1199,9 +951,9 @@ export const DishFormModal = ({
                         top: '50%',
                         transform: 'translateY(-50%)',
                         color: 'var(--text-muted)',
-                        fontSize: '11px',
+                        fontSize: '12px',
                         pointerEvents: 'none',
-                        fontWeight: '600'
+                        fontWeight: '500'
                       }}
                     >
                       {currency}
@@ -1210,9 +962,9 @@ export const DishFormModal = ({
                 </div>
 
                 {pairingTitle && (
-                  <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)' }}>
+                  <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-muted)' }}>
                     <span>
-                      Предпросмотр: <span style={{ color: 'var(--accent-gold)' }}>{pairingTitle}</span> {pairingPrice ? `(${pairingPrice} ${currency})` : ''}
+                      Гость увидит: <span style={{ color: 'var(--accent-gold)' }}>{pairingTitle}</span> {pairingPrice ? `(${pairingPrice} ${currency})` : ''}
                     </span>
                     <button
                       type="button"
@@ -1220,15 +972,7 @@ export const DishFormModal = ({
                         setPairingTitle('');
                         setPairingPrice('');
                       }}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: '#ef4444',
-                        cursor: 'pointer',
-                        padding: '0 4px',
-                        fontSize: '11px',
-                        textDecoration: 'underline'
-                      }}
+                      className="ad-btn danger small"
                     >
                       Очистить
                     </button>
@@ -1237,10 +981,10 @@ export const DishFormModal = ({
               </div>
 
               {/* Dynamic Modifiers & Option Constructor */}
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '12px', padding: '14px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ fontSize: '13px', fontWeight: '700', color: '#fff' }}>
-                    ⚙️ Конструктор модификаторов и опций ({modifiers.length})
+              <div style={{ paddingTop: '12px', marginTop: '12px', borderTop: '1px solid var(--line)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-main)' }}>
+                    Добавки и варианты
                   </div>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                     <button
@@ -1283,9 +1027,9 @@ export const DishFormModal = ({
                           }
                         ]);
                       }}
-                      style={{ background: 'none', border: '1px dashed var(--accent-gold)', color: 'var(--accent-gold)', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                      className="ad-btn outline small"
                     >
-                      + 🥩 Стейкхаус
+                      Стейк
                     </button>
                     <button
                       type="button"
@@ -1325,9 +1069,9 @@ export const DishFormModal = ({
                           }
                         ]);
                       }}
-                      style={{ background: 'none', border: '1px dashed #38bdf8', color: '#38bdf8', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                      className="ad-btn outline small"
                     >
-                      + 🍕 Пиццерия
+                      Пицца
                     </button>
                     <button
                       type="button"
@@ -1356,9 +1100,9 @@ export const DishFormModal = ({
                           }
                         ]);
                       }}
-                      style={{ background: 'none', border: '1px dashed #a855f7', color: '#a855f7', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                      className="ad-btn outline small"
                     >
-                      + 🍸 Бар / Напитки
+                      Напиток
                     </button>
                     <button
                       type="button"
@@ -1377,43 +1121,43 @@ export const DishFormModal = ({
                         };
                         setModifiers([...modifiers, newGrp]);
                       }}
-                      style={{ background: 'none', border: '1px dashed #10b981', color: '#10b981', borderRadius: '8px', padding: '4px 8px', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
+                      className="ad-btn outline small"
                     >
-                      + 🚫 Убрать ингредиенты
+                      Убрать из блюда
                     </button>
                     <button
                       type="button"
                       onClick={() => setIsAddingGroup(true)}
-                      style={{ background: 'rgba(212, 175, 55, 0.15)', border: '1px solid var(--accent-gold)', color: 'var(--accent-gold)', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                      className="ad-btn outline small"
                     >
-                      + Своя группа
+                      Своя группа
                     </button>
                   </div>
                 </div>
 
                 {/* Inline Custom Group Creator */}
                 {isAddingGroup && (
-                  <div style={{ backgroundColor: 'rgba(0,0,0,0.5)', border: '1px solid var(--accent-gold)', borderRadius: '12px', padding: '12px', marginBottom: '14px' }}>
-                    <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '8px' }}>
-                      Создание новой группы модификаторов:
+                  <div style={{ backgroundColor: 'var(--field)', border: '1px solid var(--accent-gold)', borderRadius: '8px', padding: '12px', marginBottom: '12px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', marginBottom: '8px' }}>
+                      Новая группа
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.5fr 1fr', gap: '8px', marginBottom: '8px' }}>
                       <input
                         type="text"
-                        placeholder="Название группы (напр. Степень остроты, Соус...)"
+                        placeholder="Например, соус"
                         value={newGroupName}
                         onChange={(e) => setNewGroupName(e.target.value)}
-                        style={{ backgroundColor: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: '8px', padding: '8px 10px', color: '#fff', fontSize: '12px' }}
+                        className="ad-input"
                       />
                       <select
                         value={newGroupType}
                         onChange={(e) => setNewGroupType(e.target.value)}
-                        style={{ backgroundColor: '#1a1a24', border: '1px solid rgba(255,255,255,0.15)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '12px' }}
+                        className="ad-input"
                       >
-                        <option value="single">Один выбор (Radio)</option>
-                        <option value="multiple">Несколько (Checkbox)</option>
+                        <option value="single">Один вариант</option>
+                        <option value="multiple">Несколько вариантов</option>
                       </select>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff', cursor: 'pointer' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-main)', cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={newGroupRequired}
@@ -1430,7 +1174,7 @@ export const DishFormModal = ({
                           setIsAddingGroup(false);
                           setNewGroupName('');
                         }}
-                        style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer' }}
+                        className="ad-btn outline small"
                       >
                         Отмена
                       </button>
@@ -1438,7 +1182,7 @@ export const DishFormModal = ({
                         type="button"
                         onClick={() => {
                           if (!newGroupName.trim()) {
-                            alert('Введите название группы');
+                            notify('Введите название группы');
                             return;
                           }
                           const newGrp = {
@@ -1452,7 +1196,7 @@ export const DishFormModal = ({
                           setNewGroupName('');
                           setIsAddingGroup(false);
                         }}
-                        style={{ backgroundColor: 'var(--accent-gold)', border: 'none', borderRadius: '6px', padding: '6px 14px', color: '#000', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
+                        className="ad-btn primary small"
                       >
                         Создать группу
                       </button>
@@ -1463,28 +1207,28 @@ export const DishFormModal = ({
                 {/* Modifiers List & Option Management */}
                 {modifiers.length === 0 ? (
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    Нет модификаторов. Выберите готовый люкс-шаблон выше (Стейкхаус, Пиццерия, Бар) или нажмите «+ Своя группа».
+                    Возьмите готовый набор или создайте свою группу. Набор заменит текущие добавки
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {modifiers.map((mod, mIdx) => (
                       <div
                         key={mIdx}
                         style={{
-                          backgroundColor: 'rgba(0,0,0,0.3)',
-                          border: '1px solid rgba(255,255,255,0.08)',
-                          borderRadius: '10px',
+                          backgroundColor: 'var(--field)',
+                          border: '1px solid var(--line)',
+                          borderRadius: '8px',
                           padding: '12px'
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                          <span style={{ fontSize: '13px', fontWeight: '700', color: 'var(--accent-gold)' }}>
-                            {mod.name} <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: '400' }}>({mod.type === 'single' ? 'Один вариант' : 'Несколько вариантов'}{mod.required ? ', Обязательно' : ''})</span>
+                          <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--accent-gold)' }}>
+                            {mod.name} <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '400' }}>({mod.type === 'single' ? 'один вариант' : 'несколько вариантов'}{mod.required ? ', обязательно' : ''})</span>
                           </span>
                           <button
                             type="button"
                             onClick={() => setModifiers(modifiers.filter((_, i) => i !== mIdx))}
-                            style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '12px' }}
+                            className="ad-btn danger small"
                           >
                             Удалить группу
                           </button>
@@ -1499,12 +1243,12 @@ export const DishFormModal = ({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '6px',
-                                background: 'rgba(255,255,255,0.06)',
-                                border: '1px solid rgba(255,255,255,0.1)',
-                                padding: '4px 10px',
+                                background: 'var(--surface-2)',
+                                border: '1px solid var(--line)',
+                                padding: '4px 8px',
                                 borderRadius: '8px',
                                 fontSize: '12px',
-                                color: 'rgba(255,255,255,0.9)'
+                                color: 'var(--text-main)'
                               }}
                             >
                               <span>{opt.name} {opt.price > 0 ? `(+${opt.price} ${currency || 'TJS'})` : ''}</span>
@@ -1515,14 +1259,14 @@ export const DishFormModal = ({
                                   updated[mIdx].options = updated[mIdx].options.filter((_, i) => i !== oIdx);
                                   setModifiers(updated);
                                 }}
-                                style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: '13px', lineHeight: 1 }}
+                                className="ad-icon" aria-label="Убрать"
                               >
-                                ×
+                                <X size={14} strokeWidth={1.5} />
                               </button>
                             </span>
                           ))}
                           {(!mod.options || mod.options.length === 0) && (
-                            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>В этой группе пока нет вариантов</span>
+                            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>В этой группе пока нет вариантов</span>
                           )}
                         </div>
 
@@ -1530,23 +1274,23 @@ export const DishFormModal = ({
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', paddingTop: '4px' }}>
                           <input
                             type="text"
-                            placeholder="Новая опция (напр. Сырный соус)"
+                            placeholder="Например, сырный соус"
                             value={optInputs[mIdx]?.name || ''}
                             onChange={(e) => setOptInputs({
                               ...optInputs,
                               [mIdx]: { ...(optInputs[mIdx] || {}), name: e.target.value }
                             })}
-                            style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '12px' }}
+                            className="ad-input" style={{ flex: 1 }}
                           />
                           <input
                             type="number"
-                            placeholder="+ Цена"
+                            placeholder="Доплата"
                             value={optInputs[mIdx]?.price ?? ''}
                             onChange={(e) => setOptInputs({
                               ...optInputs,
                               [mIdx]: { ...(optInputs[mIdx] || {}), price: e.target.value }
                             })}
-                            style={{ width: '80px', backgroundColor: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '12px' }}
+                            className="ad-input" style={{ width: '80px' }}
                           />
                           <button
                             type="button"
@@ -1561,9 +1305,9 @@ export const DishFormModal = ({
                               setModifiers(updated);
                               setOptInputs({ ...optInputs, [mIdx]: { name: '', price: '' } });
                             }}
-                            style={{ backgroundColor: 'rgba(212, 175, 55, 0.2)', border: '1px solid var(--accent-gold)', borderRadius: '6px', padding: '6px 12px', color: 'var(--accent-gold)', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                            className="ad-btn outline small"
                           >
-                            + Добавить
+                            Добавить
                           </button>
                         </div>
                       </div>
@@ -1574,43 +1318,27 @@ export const DishFormModal = ({
             </div>
 
             {/* Availability Checkbox */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px' }}>
-              <input
-                type="checkbox"
-                id="dish_is_available"
-                checked={isAvailable}
-                onChange={(e) => setIsAvailable(e.target.checked)}
-                style={{ width: '18px', height: '18px', accentColor: 'var(--accent-gold)' }}
-              />
-              <label htmlFor="dish_is_available" style={{ fontSize: '13px', color: '#fff', cursor: 'pointer', fontWeight: '500' }}>
-                Позиция доступна для заказа (не находится в стоп-листе)
-              </label>
+            <div className="ad-toggle">
+              <span>В продаже<small>Выключите, чтобы поставить блюдо на стоп</small></span>
+              <Switch on={isAvailable} onChange={setIsAvailable} label="В продаже" />
             </div>
 
             {/* Bottom Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '8px', borderTop: '1px solid var(--line)', paddingTop: '16px' }}>
               <button
                 type="button"
                 onClick={onClose}
-                style={{
-                  background: 'transparent',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: '10px',
-                  padding: '10px 20px',
-                  color: 'var(--text-muted)',
-                  fontSize: '14px',
-                  cursor: 'pointer'
-                }}
+                className="ad-btn outline"
               >
                 Отмена
               </button>
 
-              <GoldButton type="submit" variant="primary" size="md" disabled={isSubmitting} icon={Check}>
-                {isSubmitting ? 'Сохранение...' : dishToEdit ? 'Сохранить изменения' : 'Опубликовать позицию'}
-              </GoldButton>
+              <Button type="submit" variant="primary" size="md" disabled={isSubmitting} icon={Check}>
+                {isSubmitting ? 'Сохраняю…' : 'Сохранить'}
+              </Button>
             </div>
           </form>
-        </GlassCard>
+        </Card>
       </div>
     </div>
   );
