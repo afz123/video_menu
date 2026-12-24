@@ -78,6 +78,23 @@ class TelegramService:
             return False
 
     @classmethod
+    async def notify_delivery(cls, bot_token: str, chat_id: str, title: str, guest_name: str, guest_phone: str,
+                              address: Optional[str], comment: Optional[str], due_time: Optional[str],
+                              cart: List[Dict[str, Any]], total: float, currency: str) -> bool:
+        """Новый заказ с сайта: подтвердить его нужно в панели, вкладка «Доставка»."""
+        lines = [f"<b>🛵 {sanitize_tg(title)}: ждёт подтверждения</b>",
+                 f"👤 {sanitize_tg(guest_name)}, <code>{sanitize_tg(guest_phone)}</code>"]
+        if address:
+            lines.append(f"📍 {sanitize_tg(address)}")
+        if due_time:
+            lines.append(f"🕒 К {sanitize_tg(due_time)}")
+        lines += [f"• {int(i.get('quantity') or 1)} × {sanitize_tg(i.get('name'))}" for i in cart[:40]]
+        if comment:
+            lines.append(f"💬 {sanitize_tg(comment)}")
+        lines.append(f"<b>Итого: {total:.2f} {sanitize_tg(currency)}</b>")
+        return await cls.send_message(bot_token, chat_id, "\n".join(lines))
+
+    @classmethod
     async def notify_service_request(
         cls,
         bot_token: str,

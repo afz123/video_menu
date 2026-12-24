@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, Body, BackgroundTasks, st
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from sqlalchemy.orm import selectinload
-from typing import List, Dict, Any, Optional
+from datetime import datetime
+from typing import List, Dict, Any, Literal, Optional
+from pydantic import BaseModel
 
 logger = logging.getLogger("video_menu.restaurants")
 
@@ -27,7 +29,7 @@ from app.models.dish import Dish
 from app.models.media import MediaAsset
 from app.models.service_request import ServiceRequest
 from app.models.admin_user import AdminUser
-from app.models.operations import BackofficeSettings
+from app.models.operations import BackofficeSettings, UsageCounter
 from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse, TelegramSettingsResponse
 from sqlalchemy import text
 from app.services.telegram_service import TelegramService
@@ -38,7 +40,7 @@ from app.schemas.service_request import (
 )
 from app.core.licensing import require_module, ModuleAccess, DEFAULT_MODULES
 from app.services.operations import orders as order_service
-from app.services.operations.common import iso, lock_operations
+from app.services.operations.common import business_date, iso, lock_operations, restaurant_now
 
 from app.api.v1.auth import find_restaurant_manager
 
@@ -636,6 +638,34 @@ async def create_service_request(
             logger.error(f"Failed to queue telegram notification: {e}")
 
     return req
+
+class UsageEvent(BaseModel):
+    event: Literal["menu_open", "kiosk_session", "kiosk_qr"]
+
+
+@router.post("/{slug}/usage", status_code=204)
+async def count_usage(slug: str, data: UsageEvent, db: AsyncSession = Depends(get_db)):
+    """Счётчик открытий меню и касаний киоска для обзора. Кто открыл — не сохраняется."""
+    from sqlalchemy import update
+    from sqlalchemy.exc import IntegrityError
+    restaurant = await find_restaurant_by_slug(slug, db)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Ресторан не найден")
+    if data.event != "menu_open":
+        require_module(restaurant, ModuleAccess.KIOSK)
+    rid = restaurant.id
+    cfg = (await db.execute(select(BackofficeSettings).where(BackofficeSettings.restaurant_id == rid))).scalar_one_or_none()
+    day = business_date(cfg, datetime.utcnow()) if cfg else (await restaurant_now(db, rid)).date()
+    bump = update(UsageCounter).where(UsageCounter.restaurant_id == rid, UsageCounter.day == day,
+                                      UsageCounter.event == data.event).values(count=UsageCounter.count + 1)
+    if not (await db.execute(bump)).rowcount:
+        try:
+            async with db.begin_nested():
+                db.add(UsageCounter(restaurant_id=rid, day=day, event=data.event, count=1))
+        except IntegrityError:   # первое событие дня пришло одновременно
+            await db.execute(bump)
+    await db.commit()
+
 
 @router.get("/{slug}/guest-orders")
 async def guest_orders(slug: str, guest_session_id: str, db: AsyncSession = Depends(get_db)):

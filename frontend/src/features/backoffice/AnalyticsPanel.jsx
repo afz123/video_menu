@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle, Info, XCircle } from 'lucide-react';
 import { backofficeService } from '../../services/backofficeService';
 import { Button, DataTable, Field, Input, Note, Panel, Stat, Switcher, Tag, useAction, usePeriod, useRemote } from './shared';
+import { Bars } from './charts';
 import { changePercent, formatDateTime, formatMoney, formatNumber, formatPercent, parseAmount } from './format';
 
 const SEVERITY = {
@@ -10,31 +11,6 @@ const SEVERITY = {
 };
 const MENU_CLASS = {
   star: ['Звезда', 'good'], workhorse: ['Рабочая лошадка', ''], puzzle: ['Загадка', 'warning'], dog: ['Слабое звено', 'critical']
-};
-
-const Bars = ({ rows, label, value, format, name }) => {
-  const [hover, setHover] = useState(null);
-  const max = Math.max(...rows.map(value), 0);
-  if (!max) return <p className="bo-hint">Продаж за период нет</p>;
-  return (
-    <div role="group" aria-label={name}>
-      <div className="bo-axis" style={{ margin: '0 0 6px' }}><span>Максимум {format(max)}</span></div>
-      <div className="bo-bars" onMouseLeave={() => setHover(null)}>
-        {rows.map((r, i) => (
-          <button type="button" className="bo-bar" key={label(r)} aria-label={`${label(r)}: ${format(value(r))}`}
-            onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
-            <i style={{ height: `${(value(r) / max) * 100}%` }} />
-          </button>
-        ))}
-        {hover !== null && rows[hover] && (
-          <div className="bo-tip" style={{ left: `clamp(80px, ${((hover + 0.5) / rows.length) * 100}%, calc(100% - 80px))` }}>
-            {label(rows[hover])}: <b>{format(value(rows[hover]))}</b>, чеков {rows[hover].orders}
-          </div>
-        )}
-      </div>
-      <div className="bo-axis"><span>{label(rows[0])}</span>{rows.length > 1 && <span>{label(rows[rows.length - 1])}</span>}</div>
-    </div>
-  );
 };
 
 const Shares = ({ rows, name, value, format }) => {
@@ -124,8 +100,8 @@ export const AnalyticsPanel = ({ slug }) => {
           })}
         </Panel>
         <div className="bo-grid">
-          <Panel title="Выручка по дням"><Bars name="Выручка по дням" rows={data.by_day} label={day} value={(d) => d.revenue} format={money} /></Panel>
-          <Panel title="Выручка по часам открытия счёта"><Bars name="Выручка по часам" rows={data.by_hour.length ? data.by_hour : []} label={(h) => `${h.hour}:00`} value={(h) => h.revenue} format={money} /></Panel>
+          <Panel title="Выручка по дням"><Bars name="Выручка по дням" rows={data.by_day} label={day} value={(d) => d.revenue} format={money} extra={(d) => `, чеков ${d.orders}`} empty="Продаж за период нет" /></Panel>
+          <Panel title="Выручка по часам открытия счёта"><Bars name="Выручка по часам" rows={data.by_hour.length ? data.by_hour : []} label={(h) => `${h.hour}:00`} value={(h) => h.revenue} format={money} extra={(h) => `, чеков ${h.orders}`} empty="Продаж за период нет" /></Panel>
           <Panel title="Разделы меню"><Shares rows={data.by_category} name={(c) => c.category} value={(c) => c.revenue} format={money} /></Panel>
           <Panel title="Способы оплаты, с чаевыми"><Shares rows={data.payments} name={(p) => p.method} value={(p) => p.amount} format={money} /></Panel>
         </div>

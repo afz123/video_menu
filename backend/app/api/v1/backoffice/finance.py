@@ -8,14 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.api.v1.backoffice.deps import Context, access
+from app.api.v1.backoffice.deps import Context, access, add_transaction
 from app.core.licensing import ModuleAccess
 from app.models.operations import FinanceAccount, FinanceCategory, FinanceTransaction, PaymentMethod, Supplier
 from app.services.operations import analytics
 from app.services.operations.common import (
     ZERO, business_date, iso, lock_operations, money, owned, period_bounds, system_category, zone,
 )
-from app.services.operations.orders import cash_drawer, open_shift
 
 router = APIRouter(prefix="/finance", tags=["Back-office: финансы"])
 finance = access(ModuleAccess.FINANCE, "manage_finance")
@@ -60,18 +59,6 @@ class MethodIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     account_id: int
     is_active: bool = True
-
-
-async def add_transaction(ctx: Context, account: FinanceAccount, category: FinanceCategory, amount: Decimal,
-                          occurred_at: Optional[datetime] = None, **extra) -> FinanceTransaction:
-    """Наличные из ящика при открытой смене обязаны попасть в её расчёт, иначе касса не сойдётся."""
-    drawer, shift = await cash_drawer(ctx.db, ctx.rid), await open_shift(ctx.db, ctx.rid)
-    row = FinanceTransaction(
-        restaurant_id=ctx.rid, account_id=account.id, category_id=category.id, amount=money(amount),
-        occurred_at=occurred_at or datetime.utcnow(), created_by=ctx.user,
-        shift_id=shift.id if shift and account.id == drawer.id else None, **extra)
-    ctx.db.add(row)
-    return row
 
 
 @router.get("/overview")

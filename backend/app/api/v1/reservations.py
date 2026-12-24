@@ -13,8 +13,9 @@ from app.models.restaurant import Restaurant
 from app.models.reservation import TableReservation, DiningTable, TableZone
 from app.services.reservation_service import ReservationService
 from app.services.telegram_service import TelegramService
-from app.core.licensing import require_module, ModuleAccess
-from app.services.operations.common import restaurant_now
+from app.core.licensing import module_enabled, require_module, ModuleAccess
+from app.services.operations.common import lock_operations, restaurant_now
+from app.services.operations.guests import remember
 
 logger = logging.getLogger("video_menu.reservations")
 
@@ -278,6 +279,9 @@ async def create_reservation(
             status="PENDING"
         )
         db.add(reservation)
+        if module_enabled(restaurant, ModuleAccess.LOYALTY):
+            await lock_operations(db, restaurant.id)
+            await remember(db, restaurant.id, guest_phone, guest_name)
         await db.commit()
         await db.refresh(reservation)
 

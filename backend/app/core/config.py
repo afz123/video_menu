@@ -122,6 +122,7 @@ DEFAULT_UI_CONFIG = {
         "show_split_bill": True,          # Калькулятор разделения счета (1-6 чел)
         "show_smart_item_split": True,    # Позиционный сплит-чек по персонам и блюдам
         "show_tip_tiers": True,           # Выбор чаевых (10%, 15%, 20%)
+        "show_delivery_btn": True,        # Доставка и самовывоз из корзины
     },
     # 5. Уличный экран / Kiosk Mode
     "kiosk": {
@@ -149,6 +150,10 @@ DEFAULT_UI_CONFIG = {
         "show_inventory_tab": True,
         "show_recipes_tab": True,
         "show_finance_tab": True,
+        "show_overview_tab": True,
+        "show_team_tab": True,
+        "show_guests_tab": True,
+        "show_delivery_tab": True,
     },
     # 7. Блок 1: Управление кухней и таймингами
     "kitchen_pacing": {

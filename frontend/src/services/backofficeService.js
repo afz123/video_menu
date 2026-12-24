@@ -5,6 +5,33 @@ export const backofficeService = (slug) => {
   const base = `/backoffice/${encodeURIComponent(slug)}`;
   const period = (from, to) => `date_from=${from}&date_to=${to}`;
   return {
+    // Обзор
+    overview: (from, to) => api.get(`${base}/overview?${period(from, to)}`),
+    branches: (from, to) => api.get(`${base}/overview/branches?${period(from, to)}`),
+    // Персонал
+    team: () => api.get(`${base}/team/members`),
+    saveMember: (id, data) => (id ? api.put(`${base}/team/members/${id}`, data) : api.post(`${base}/team/members`, data)),
+    shifts: (from, to) => api.get(`${base}/team/shifts?${period(from, to)}`),
+    saveShift: (data) => api.put(`${base}/team/shifts`, data),
+    clock: (data) => api.post(`${base}/team/shifts/clock`, data),
+    payroll: (from, to) => api.get(`${base}/team/payroll?${period(from, to)}`),
+    addPayrollEntry: (data) => api.post(`${base}/team/entries`, data),
+    deletePayrollEntry: (id) => api.delete(`${base}/team/entries/${id}`),
+    // Гости и бонусы
+    guests: (query) => api.get(`${base}/guests?query=${encodeURIComponent(query || '')}`),
+    guest: (id) => api.get(`${base}/guests/${id}`),
+    saveGuest: (id, data) => (id ? api.put(`${base}/guests/${id}`, data) : api.post(`${base}/guests`, data)),
+    adjustBonus: (id, data) => api.post(`${base}/guests/${id}/adjust`, data),
+    bonusRules: () => api.get(`${base}/guests/rules`),
+    saveBonusRules: (data) => api.put(`${base}/guests/rules`, data),
+    linkGuest: (orderId, data) => api.post(`${base}/pos/orders/${orderId}/guest`, data),
+    spendBonus: (orderId, amount) => api.post(`${base}/pos/orders/${orderId}/bonus`, { amount }),
+    // Доставка
+    deliveries: (history) => api.get(`${base}/delivery/orders?history=${Boolean(history)}`),
+    createDelivery: (data) => api.post(`${base}/delivery/orders`, data),
+    deliveryAction: (id, data) => api.post(`${base}/delivery/orders/${id}/action`, data),
+    deliveryRules: () => api.get(`${base}/delivery/rules`),
+    saveDeliveryRules: (data) => api.put(`${base}/delivery/rules`, data),
     // Касса
     floor: () => api.get(`${base}/pos/floor`),
     orders: (status) => api.get(`${base}/pos/orders${status ? `?status=${status}` : ''}`),
@@ -16,7 +43,7 @@ export const backofficeService = (slug) => {
     cancelItem: (id, itemId, data) => api.post(`${base}/pos/orders/${id}/items/${itemId}/cancel`, data),
     cancelOrder: (id, data) => api.post(`${base}/pos/orders/${id}/cancel`, data),
     refund: (id, data) => api.post(`${base}/pos/orders/${id}/refund`, data),
-    shifts: () => api.get(`${base}/pos/shifts`),
+    cashShifts: () => api.get(`${base}/pos/shifts`),
     openShift: (data) => api.post(`${base}/pos/shifts/open`, data),
     closeShift: (data) => api.post(`${base}/pos/shifts/close`, data),
     cashMove: (data) => api.post(`${base}/pos/shifts/cash-move`, data),

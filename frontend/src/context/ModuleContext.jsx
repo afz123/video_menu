@@ -11,12 +11,16 @@ export const MODULES = {
   POS: 'pos',
   INVENTORY: 'inventory',
   FINANCE: 'finance',
-  ANALYTICS: 'analytics'
+  ANALYTICS: 'analytics',
+  STAFF: 'staff',
+  LOYALTY: 'loyalty',
+  DELIVERY: 'delivery'
 };
 
 // Набор ресторана, у которого список модулей не задан. Как DEFAULT_MODULES в licensing.py:
 // модули учёта подключаются только явно.
-const OPT_IN_MODULES = [MODULES.POS, MODULES.INVENTORY, MODULES.FINANCE, MODULES.ANALYTICS];
+const OPT_IN_MODULES = [MODULES.POS, MODULES.INVENTORY, MODULES.FINANCE, MODULES.ANALYTICS,
+  MODULES.STAFF, MODULES.LOYALTY, MODULES.DELIVERY];
 export const DEFAULT_MODULES = Object.values(MODULES).filter((m) => !OPT_IN_MODULES.includes(m));
 
 const ModuleContext = createContext({

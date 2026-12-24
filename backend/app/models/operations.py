@@ -252,7 +252,7 @@ class SalesOrder(Base):
     restaurant_id = _restaurant_fk()
     shift_id = Column(Integer, ForeignKey("cash_shifts.id"), nullable=True, index=True)
     table_number = Column(String(32), nullable=False, index=True)
-    source = Column(String(16), nullable=False, default="STAFF")   # STAFF, QR
+    source = Column(String(16), nullable=False, default="STAFF")   # STAFF, QR, DELIVERY, PICKUP
     status = Column(String(12), nullable=False, default="OPEN", index=True)
     waiter = Column(String(64), nullable=True)
     guests_count = Column(Integer, nullable=False, default=1)

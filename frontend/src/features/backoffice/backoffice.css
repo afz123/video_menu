@@ -76,3 +76,24 @@
 .bo-hbar i { display: block; height: 14px; min-width: 2px; background: var(--accent-gold); border-radius: 0 4px 4px 0; }
 
 @media (max-width: 1000px) { .bo-pos { grid-template-columns: minmax(0, 1fr); } }
+
+/* Обзор модулей */
+.bo-title { font-size: 22px; font-weight: 600; color: var(--text-main); }
+.bo-modules { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
+.bo-module { font: inherit; text-align: left; display: flex; flex-direction: column; gap: 12px; padding: 16px; min-height: 130px; border-radius: var(--radius-md); border: 1px solid var(--glass-border-subtle); background: var(--bg-surface); color: var(--text-main); cursor: pointer; }
+.bo-module:hover:not(:disabled) { border-color: var(--accent-gold); }
+.bo-module:disabled { cursor: default; background: transparent; }
+.bo-module b { font-size: 16px; font-weight: 600; }
+.bo-module-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.bo-module-metrics small { display: block; color: var(--text-muted); font-size: 12px; font-weight: 400; margin-bottom: 2px; }
+.bo-good, .bo-stat small.bo-good { color: #6ee7b7; }
+.bo-bad, .bo-stat small.bo-bad { color: #fca5a5; }
+.bo-stat small { display: inline-flex; align-items: center; gap: 3px; }
+.bo-step { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 14px; color: var(--text-main); }
+
+/* График смен */
+.bo-schedule td { padding: 4px; min-width: 96px; }
+.bo-schedule td:first-child { padding: 8px 10px; min-width: 130px; }
+.bo-cell { font: inherit; font-size: 13px; width: 100%; min-height: 48px; padding: 6px; display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center; border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-sm); background: transparent; color: var(--text-main); cursor: pointer; }
+.bo-cell:hover, .bo-cell.active { border-color: var(--accent-gold); }
+.bo-cell .bo-tag { white-space: normal; text-align: center; }

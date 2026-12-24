@@ -13,12 +13,13 @@ from app.models.dish import Dish
 from app.models.operations import CashShift, FinanceCategory, FinanceTransaction, PaymentMethod, SalesOrder
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.service_request import ServiceRequest
-from app.services.operations import orders as svc
+from app.services.operations import guests, orders as svc
 from app.services.operations.common import business_date, iso, lock_operations, money, owned
 
 router = APIRouter(prefix="/pos", tags=["Back-office: касса"])
 operate = access(ModuleAccess.POS, "operate_pos")
 control = access(ModuleAccess.POS, "cancel_orders")
+loyalty = access(ModuleAccess.LOYALTY, "operate_pos")
 
 
 class CartLine(BaseModel):
@@ -88,6 +89,7 @@ def order_json(o: SalesOrder) -> dict:
         "discount_percent": o.discount_percent, "discount_amount": o.discount_amount,
         "discount_reason": o.discount_reason, "service_percent": o.service_percent,
         "service_amount": o.service_amount, "tip_amount": o.tip_amount, "total": o.total,
+        "guest_id": o.guest_id, "bonus_amount": o.bonus_amount, "delivery_fee": o.delivery_fee,
         "cost_total": o.cost_total, "cancel_reason": o.cancel_reason, "shift_id": o.shift_id,
         "opened_at": iso(o.opened_at), "closed_at": iso(o.closed_at), "closed_by": o.closed_by,
         "items": [{"id": i.id, "dish_id": i.dish_id, "name": i.name, "quantity": i.quantity, "unit_price": i.unit_price,
@@ -137,7 +139,7 @@ async def floor(ctx: Context = Depends(operate)):
                "next_booking": next(({"time": b.start_time, "guest": b.guest_name, "guests": b.guests_count}
                                      for b in bookings if b.table_id == t.id), None)} for t, z in tables]
     # Счета за столами, которых нет на схеме, терять нельзя
-    result += [{"table_number": o.table_number, "zone": "Вне схемы", "floor": None, "capacity": None,
+    result += [{"table_number": o.table_number, "zone": "Доставка и самовывоз" if o.source in svc.OFF_PREMISE else "Вне схемы", "floor": None, "capacity": None,
                 "order": order_brief(o), "next_booking": None} for o in opened if o.table_number not in known]
     shift = await svc.open_shift(ctx.db, ctx.rid)
     methods = (await ctx.db.execute(select(PaymentMethod).where(
@@ -158,7 +160,7 @@ async def list_orders(status: Optional[str] = None, limit: int = 100, ctx: Conte
 
 @router.get("/orders/{order_id}")
 async def get_order(order_id: int, ctx: Context = Depends(operate)):
-    return order_json(await owned(ctx.db, SalesOrder, order_id, ctx.rid, "Счёт"))
+    return await with_guest(ctx, await owned(ctx.db, SalesOrder, order_id, ctx.rid, "Счёт"))
 
 
 @router.post("/orders")
@@ -230,6 +232,51 @@ async def discount(order_id: int, data: Discount, ctx: Context = Depends(control
     return order_json(order)
 
 
+class GuestLink(BaseModel):
+    phone: Optional[str] = Field(None, max_length=32)      # пусто — отвязать гостя
+    name: Optional[str] = Field(None, max_length=128)
+
+
+class BonusSpend(BaseModel):
+    amount: Decimal = Field(ge=0, le=Decimal("999999999"))
+
+
+async def with_guest(ctx: Context, order: SalesOrder) -> dict:
+    guest = await guests.locked_guest(ctx.db, order.guest_id) if order.guest_id else None
+    return {**order_json(order), "guest": {
+        "id": guest.id, "name": guest.name, "phone": guest.phone, "notes": guest.notes, "balance": guest.bonus_balance,
+        "limit": await guests.bonus_limit(ctx.db, order) if order.status == "OPEN" else 0} if guest else None}
+
+
+@router.post("/orders/{order_id}/guest")
+async def link_guest(order_id: int, data: GuestLink, ctx: Context = Depends(loyalty)):
+    """Привязывает к счёту гостя по телефону. Нового гостя заводит сама."""
+    order = await locked_order(ctx, order_id)
+    if order.status != "OPEN":
+        raise HTTPException(status_code=409, detail="Счёт уже закрыт")
+    guest = await guests.remember(ctx.db, ctx.rid, data.phone, data.name) if data.phone else None
+    if data.phone and guest is None:
+        raise HTTPException(status_code=400, detail="Укажите полный номер телефона")
+    order.guest_id, order.bonus_amount = guest.id if guest else None, Decimal(0)
+    svc.recalculate(order)
+    await ctx.db.commit()
+    return await with_guest(ctx, order)
+
+
+@router.post("/orders/{order_id}/bonus")
+async def spend_bonus(order_id: int, data: BonusSpend, ctx: Context = Depends(loyalty)):
+    order = await locked_order(ctx, order_id)
+    if order.status != "OPEN" or order.guest_id is None:
+        raise HTTPException(status_code=409, detail="Сначала привяжите гостя к открытому счёту")
+    limit = await guests.bonus_limit(ctx.db, order)
+    if data.amount > limit:
+        raise HTTPException(status_code=400, detail=f"Можно списать не больше {limit}")
+    order.bonus_amount = money(data.amount)
+    svc.recalculate(order)
+    await ctx.db.commit()
+    return await with_guest(ctx, order)
+
+
 @router.post("/orders/{order_id}/items/{item_id}/cancel")
 async def cancel_item(order_id: int, item_id: int, data: Reason, ctx: Context = Depends(control)):
     order = await locked_order(ctx, order_id)
@@ -244,13 +291,7 @@ async def cancel_item(order_id: int, item_id: int, data: Reason, ctx: Context = 
 @router.post("/orders/{order_id}/cancel")
 async def cancel_order(order_id: int, data: Reason, ctx: Context = Depends(control)):
     order = await locked_order(ctx, order_id)
-    if order.status != "OPEN":
-        raise HTTPException(status_code=409, detail="Счёт уже закрыт")
-    for item in order.items:
-        if item.status != "CANCELLED":
-            await svc.cancel_item(ctx.db, order, item, data.reason, ctx.user, data.write_off)
-    order.status, order.cancel_reason = "CANCELLED", data.reason
-    order.closed_at, order.closed_by = datetime.utcnow(), ctx.user
+    await svc.cancel_order(ctx.db, order, data.reason, ctx.user, data.write_off)
     await ctx.db.commit()
     return order_json(order)
 

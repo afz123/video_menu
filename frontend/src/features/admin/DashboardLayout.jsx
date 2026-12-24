@@ -52,10 +52,14 @@ import {
   Truck,
   Package,
   BookOpen,
-  Wallet
+  Wallet,
+  LayoutDashboard,
+  Bike,
+  Heart,
+  CalendarClock
 } from 'lucide-react';
 
-const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet };
+const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet, overview: LayoutDashboard, delivery: Bike, guests: Heart, team: CalendarClock };
 
 // Активные запросы можно завершить кнопкой, остальные — уже история
 const REQUEST_STATUS = {
@@ -74,7 +78,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const [restaurants, setRestaurants] = useState([]);
   const [selectedSlug, setSelectedSlug] = useState(defaultSlug || 'asr-royale');
   const [menuData, setMenuData] = useState(null);
-  const [activeTab, setActiveTab] = useState('dishes');
+  const [activeTab, setActiveTab] = useState('overview'); // нет права на обзор — откроется первая доступная вкладка
   const [isDishModalOpen, setIsDishModalOpen] = useState(false);
   const [isCreateRestaurantOpen, setIsCreateRestaurantOpen] = useState(false);
   const [editingDish, setEditingDish] = useState(null);
@@ -247,7 +251,11 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const canOpenBackoffice = (tab) =>
     hasModule(tab.module) && adminTabsUI[tab.flag] !== false && canOpen(tab, currentAdminRole, adminPermissions);
 
+  const backofficeItems = BACKOFFICE_TABS.map((tab) => ({
+    id: tab.id, label: tab.label, icon: BACKOFFICE_ICONS[tab.id], enabled: canOpenBackoffice(tab)
+  }));
   const AVAILABLE_TABS = [
+    ...backofficeItems.slice(0, 1), // «Обзор» — с него начинается день
     {
       id: 'dishes',
       label: 'Позиции меню & Стоп-лист',
@@ -255,12 +263,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       count: allDishes.length,
       enabled: adminTabsUI.show_dishes_tab !== false
     },
-    ...BACKOFFICE_TABS.map((tab) => ({
-      id: tab.id,
-      label: tab.label,
-      icon: BACKOFFICE_ICONS[tab.id],
-      enabled: canOpenBackoffice(tab)
-    })),
+    ...backofficeItems.slice(1),
     {
       id: 'reservations',
       label: 'Бронирование столов',
@@ -1264,7 +1267,8 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       {BACKOFFICE_TABS.filter((tab) => tab.id === activeTab && canOpenBackoffice(tab))
         .map(({ id, Component }) => (
           <Suspense key={`${id}-${selectedSlug}`} fallback={<p style={{ color: 'var(--text-muted)' }}>Загрузка…</p>}>
-            <Component slug={selectedSlug} dishes={allDishes} currency={restaurant?.currency} />
+            <Component slug={selectedSlug} dishes={allDishes} currency={restaurant?.currency} restaurantName={restaurant?.name}
+              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin} />
           </Suspense>
         ))}
 

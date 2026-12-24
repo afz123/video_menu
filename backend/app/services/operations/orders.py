@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.core.licensing import DEFAULT_MODULES, ModuleAccess
+from app.core.licensing import ModuleAccess, module_enabled
 from app.models.category import Category
 from app.models.dish import Dish
 from app.models.operations import (
@@ -21,16 +21,13 @@ from app.models.service_request import ServiceRequest
 from app.services.operations.common import (
     ZERO, get_settings, lock_operations, money, owned, qty, system_category,
 )
+from app.services.operations import guests
 from app.services.operations.stock import (
     Ledger, RecipeBook, current_costs, default_warehouse, recipe_cost, refresh_stop_list,
 )
 
 MAX_LINE_QUANTITY = 999
-
-
-def module_enabled(restaurant: Restaurant, module: str) -> bool:
-    modules = restaurant.enabled_modules if restaurant.enabled_modules is not None else DEFAULT_MODULES
-    return module in modules
+OFF_PREMISE = ("DELIVERY", "PICKUP")   # источники счёта без стола
 
 
 def service_percent(restaurant: Restaurant) -> Decimal:
@@ -134,7 +131,9 @@ def recalculate(order: SalesOrder) -> None:
     order.discount_amount = money(order.subtotal * order.discount_percent / 100)
     base = order.subtotal - order.discount_amount
     order.service_amount = money(base * order.service_percent / 100)
-    order.total = money(base + order.service_amount + order.tip_amount)
+    # Бонусами оплачивают только блюда, поэтому после отмены позиций списание не может их превысить
+    order.bonus_amount = min(order.bonus_amount or ZERO, base)
+    order.total = money(base + order.service_amount + (order.delivery_fee or ZERO) + order.tip_amount - order.bonus_amount)
 
 
 async def open_shift(db: AsyncSession, restaurant_id: int) -> Optional[CashShift]:
@@ -151,15 +150,20 @@ async def open_order_for_table(db: AsyncSession, restaurant_id: int, table: str)
 
 
 async def add_ticket(db: AsyncSession, restaurant: Restaurant, request: ServiceRequest, cart: list[dict],
-                     source: str, waiter: Optional[str] = None, guests: Optional[int] = None) -> SalesOrder:
-    """Добавляет тикет кухни в открытый счёт стола, при необходимости открывая новый."""
+                     source: str, waiter: Optional[str] = None, guests: Optional[int] = None,
+                     delivery_fee: Optional[Decimal] = None) -> SalesOrder:
+    """
+    Добавляет тикет кухни в открытый счёт стола, при необходимости открывая новый.
+    delivery_fee задан — это доставка или самовывоз: сбора за обслуживание в зале нет.
+    """
     await lock_operations(db, restaurant.id)
     order = await open_order_for_table(db, restaurant.id, request.table_number)
     if order is None:
         order = SalesOrder(
             restaurant_id=restaurant.id, table_number=request.table_number, source=source, status="OPEN",
             waiter=waiter, guests_count=guests or 1, currency=restaurant.currency or "TJS",
-            discount_percent=ZERO, service_percent=service_percent(restaurant), tip_amount=ZERO,
+            discount_percent=ZERO, tip_amount=ZERO, bonus_amount=ZERO, delivery_fee=delivery_fee or ZERO,
+            service_percent=service_percent(restaurant) if delivery_fee is None else ZERO,
             cost_total=ZERO, items=[], payments=[])
         db.add(order)
     elif waiter and not order.waiter:
@@ -217,6 +221,8 @@ async def move_order(db: AsyncSession, order: SalesOrder, table: str) -> SalesOr
     target = await open_order_for_table(db, order.restaurant_id, table)
     if target is not None and target.id == order.id:
         return order
+    if any(o is not None and o.source in OFF_PREMISE for o in (order, target)):
+        raise HTTPException(status_code=409, detail="Доставку и самовывоз нельзя пересадить за стол")
     request_ids = {i.service_request_id for i in order.items if i.service_request_id}
     for request in (await db.execute(
             select(ServiceRequest).where(ServiceRequest.id.in_(request_ids)))).scalars().all() if request_ids else []:
@@ -230,6 +236,10 @@ async def move_order(db: AsyncSession, order: SalesOrder, table: str) -> SalesOr
     target.guests_count += order.guests_count
     target.tip_amount = money(target.tip_amount + order.tip_amount)
     order.tip_amount = ZERO
+    # Гость и его бонусы остаются у счёта, за который пересели; если он безымянный, переходят вместе с заказом
+    if target.guest_id is None:
+        target.guest_id, target.bonus_amount = order.guest_id, order.bonus_amount
+    order.guest_id, order.bonus_amount = None, ZERO
     order.status, order.cancel_reason, order.closed_at = "CANCELLED", f"Объединён со счётом №{target.id}", datetime.utcnow()
     recalculate(order)
     recalculate(target)
@@ -262,13 +272,25 @@ async def cancel_item(db: AsyncSession, order: SalesOrder, item: SalesOrderItem,
             request.status = "CANCELLED"
 
 
+async def cancel_order(db: AsyncSession, order: SalesOrder, reason: str, user: str, write_off: bool) -> None:
+    from app.services.operations.delivery import mark_cancelled  # модуль доставки сам использует этот файл
+    if order.status != "OPEN":
+        raise HTTPException(status_code=409, detail="Счёт уже закрыт")
+    for item in order.items:
+        if item.status != "CANCELLED":
+            await cancel_item(db, order, item, reason, user, write_off)
+    order.status, order.cancel_reason = "CANCELLED", reason
+    order.closed_at, order.closed_by = datetime.utcnow(), user
+    await mark_cancelled(db, order.id, reason)
+
+
 async def _add_transaction(db: AsyncSession, order: SalesOrder, method: PaymentMethod, shift: CashShift,
                            kind: str, amount: Decimal, user: str) -> None:
     if amount:
         category = await system_category(db, order.restaurant_id, kind)
         db.add(FinanceTransaction(
             restaurant_id=order.restaurant_id, account_id=method.account_id, category_id=category.id,
-            amount=amount, comment=f"Счёт №{order.id}, стол {order.table_number}", order_id=order.id,
+            amount=amount, comment=f"Счёт №{order.id}, {'' if order.source in OFF_PREMISE else 'стол '}{order.table_number}", order_id=order.id,
             shift_id=shift.id, created_by=user))
 
 
@@ -290,6 +312,7 @@ async def pay_order(db: AsyncSession, order: SalesOrder, payments: list[dict], u
     if tip_amount is not None:
         order.tip_amount = money(tip_amount)
     recalculate(order)
+    await guests.check_bonus(db, order)
 
     rows = []
     for payment in payments:
@@ -340,6 +363,7 @@ async def pay_order(db: AsyncSession, order: SalesOrder, payments: list[dict], u
     order.cost_total = money(cost_total)
     order.status, order.closed_at, order.closed_by, order.shift_id = "CLOSED", datetime.utcnow(), user, shift.id
     order.waiter = order.waiter or user
+    await guests.settle(db, order, user)
     await db.flush()
     await refresh_stop_list(db, order.restaurant_id)
     return {"change": change}
@@ -371,6 +395,9 @@ async def refund_order(db: AsyncSession, order: SalesOrder, reason: str, user: s
         if not restock:
             await ledger.move(move.warehouse_id, move.ingredient_id, move.quantity, "WASTE", move.unit_cost, order_id=order.id)
     order.status, order.cancel_reason = "REFUNDED", reason
+    await guests.revert(db, order, user)
+    from app.services.operations.delivery import mark_cancelled
+    await mark_cancelled(db, order.id, reason)
     await db.flush()
     await refresh_stop_list(db, order.restaurant_id)
 
