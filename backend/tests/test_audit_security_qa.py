@@ -337,7 +337,7 @@ async def test_historic_old_slug_exact_search_no_false_positive(client, admin_he
 
 
 @pytest.mark.asyncio
-async def test_table_hmac_digital_signatures(client):
+async def test_table_hmac_digital_signatures(client, admin_headers):
     """
     Test P0 1.3: Table HMAC signature generation and verification.
     """
@@ -352,7 +352,7 @@ async def test_table_hmac_digital_signatures(client):
     assert verify_table_signature(2, "14", sig) is False
 
     # 2. Test table-signature endpoint
-    res = await client.get("/api/v1/restaurants/asr-royale/table-signature?table=14")
+    res = await client.get("/api/v1/restaurants/asr-royale/table-signature?table=14", headers=admin_headers)
     assert res.status_code == 200
     data = res.json()
     assert data["table_number"] == "14"
@@ -360,7 +360,7 @@ async def test_table_hmac_digital_signatures(client):
     assert f"?table=14&sign={data['signature']}" in data["signed_url"]
 
     # 3. Test batch table-signatures endpoint
-    res_batch = await client.get("/api/v1/restaurants/asr-royale/table-signatures?count=5")
+    res_batch = await client.get("/api/v1/restaurants/asr-royale/table-signatures?count=5", headers=admin_headers)
     assert res_batch.status_code == 200
     batch_data = res_batch.json()
     assert len(batch_data) == 5

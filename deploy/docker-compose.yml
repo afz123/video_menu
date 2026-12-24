@@ -37,6 +37,8 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-videomenu}:${POSTGRES_PASSWORD:-videomenu_prod_secure_2026}@db:5432/${POSTGRES_DB:-videomenu}
       - API_V1_STR=/api/v1
       - ENVIRONMENT=production
+      # true: заказы и вызовы только с подписанных QR-кодов. Включать после перепечатки кодов
+      - ENFORCE_TABLE_SIGNATURE=${ENFORCE_TABLE_SIGNATURE:-false}
     ports:
       # Порт 8088 не пересекается с 8000 (montem) и 8010 (clinic)
       - "${BACKEND_PORT:-8088}:8088"

@@ -38,7 +38,7 @@ async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers)
     assert update_res.status_code == 200
 
     # 3. Get cryptographic table signature to pass anti-spoofing
-    sig_res = await client.get(f"/api/v1/restaurants/{slug}/table-signature?table=7")
+    sig_res = await client.get(f"/api/v1/restaurants/{slug}/table-signature?table=7", headers=admin_headers)
     assert sig_res.status_code == 200
     table_token = sig_res.json()["signature"]
 

@@ -331,11 +331,6 @@ async def get_restaurant_full_menu(
     # White-Label engine config resolution
     engine_config = resolve_restaurant_engine_config(restaurant.theme_config)
 
-    # Generate HMAC table signature if table query parameter is provided
-    table_sig = None
-    if table and table.strip():
-        table_sig = generate_table_signature(restaurant.id, table.strip())
-
     return {
         "restaurant": {
             "id": restaurant.id,
@@ -355,7 +350,6 @@ async def get_restaurant_full_menu(
             "supported_locales": restaurant.supported_locales or ["ru", "en", "tj"],
             "default_locale": restaurant.default_locale or "ru",
             "table_number": table.strip() if table else None,
-            "table_signature": table_sig,
             "available_tables": [t.table_number for t in getattr(restaurant, "dining_tables", []) if t.is_active]
         },
         "categories": categories_data
@@ -369,12 +363,14 @@ async def get_restaurant_full_menu(
 async def get_table_signature(
     slug: str,
     table: str,
+    current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """Generates an HMAC-SHA256 signature for a specific table."""
+    """Generates an HMAC-SHA256 signature for a specific table (restaurant admin only)."""
     restaurant = await find_restaurant_by_slug(slug, db)
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
+    check_restaurant_access(current_admin, restaurant.id)
     sig = generate_table_signature(restaurant.id, table.strip())
     return {
         "restaurant_id": restaurant.id,
@@ -388,12 +384,14 @@ async def get_table_signatures(
     slug: str,
     count: Optional[int] = 50,
     tables: Optional[str] = None,
+    current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """Batch-generates HMAC signatures for QR code generators and physical tent printing."""
+    """Batch-generates HMAC signatures for QR printing (restaurant admin only)."""
     restaurant = await find_restaurant_by_slug(slug, db)
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
+    check_restaurant_access(current_admin, restaurant.id)
 
     table_list = []
     if tables:
@@ -454,8 +452,7 @@ async def create_service_request(
     normalized_table = data.table_number.strip()
 
     # Anti-spoofing table signature verification: enforce when configured or when token is passed
-    is_kiosk_request = bool(data.guest_session_id and data.guest_session_id.startswith("kiosk_internal_"))
-    if not is_kiosk_request and (settings.ENFORCE_TABLE_SIGNATURE or data.table_token):
+    if settings.ENFORCE_TABLE_SIGNATURE or data.table_token:
         if not data.table_token or not verify_table_signature(restaurant.id, normalized_table, data.table_token):
             logger.warning(
                 f"SECURITY ALERT: Spoofing attempt blocked for restaurant {restaurant.id}, "
