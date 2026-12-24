@@ -1,24 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { GlassCard } from '../../components/ui/GlassCard';
-import { GoldButton } from '../../components/ui/GoldButton';
+import { Button, Card, PageHead, Switch, notify } from './ui';
 import { menuService } from '../../services/menuService';
 import { DEFAULT_UI_CONFIG } from '../../context/UIConfigContext';
-import {
-  Sliders,
-  Check,
-  Eye,
-  EyeOff,
-  Smartphone,
-  Tv,
-  ShoppingBag,
-  Bell,
-  Utensils,
-  LayoutGrid,
-  Flame,
-  ChefHat,
-  Plus,
-  Trash2
-} from 'lucide-react';
+import { Check, Plus, Trash2 } from 'lucide-react';
+
+const Toggles = ({ items, config, onToggle }) => (
+  <div className="ad-toggles">
+    {items.map((item) => (
+      <div key={item.key} className="ad-toggle">
+        <span>{item.label}<small>{item.desc}</small></span>
+        <Switch on={config[item.key] !== false} onChange={() => onToggle(item.key)} label={item.label} />
+      </div>
+    ))}
+  </div>
+);
 
 export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePercent, onSaved }) => {
   const [config, setConfig] = useState(() => {
@@ -63,7 +58,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
 
   const toggle = (section, key) => {
     if (section === 'admin_tabs' && key === 'show_ui_config_tab') {
-      alert('Вкладку «Конструктор UI» нельзя отключить, чтобы избежать самоблокировки панели управления.');
+      notify('Страницу конструктора нельзя выключить: иначе вернуть остальные будет негде');
       return;
     }
     setConfig((prev) => {
@@ -109,7 +104,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
       setTimeout(() => setSavedSuccess(false), 3000);
       if (onSaved) onSaved(config);
     } catch (err) {
-      alert('Ошибка при сохранении конфигурации: ' + err.message);
+      notify('Ошибка при сохранении конфигурации: ' + err.message);
     } finally {
       setIsSaving(false);
     }
@@ -120,40 +115,36 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
   const SECTIONS = [
     {
       id: 'admin_tabs',
-      title: 'Вкладки панели управления (Admin Panel)',
-      icon: LayoutGrid,
-      color: '#ec4899',
+      title: 'Страницы админки',
       items: [
-        { key: 'show_dishes_tab', label: 'Вкладка «Позиции меню & Стоп-лист»', desc: 'Управление каталогом блюд, ценами и стоп-листом' },
-        { key: 'show_reservations_tab', label: 'Вкладка «Бронирование столов»', desc: 'Журнал броней, шахматка и рассадка' },
-        { key: 'show_service_requests_tab', label: 'Вкладка «Вызовы & Заказы»', desc: 'Монитор запросов гостей в реальном времени' },
-        { key: 'show_staff_tab', label: 'Вкладка «Сотрудники & Роли (RBAC)»', desc: 'Управление официантами, хостес, поварами и их правами' },
-        { key: 'show_ui_config_tab', label: 'Вкладка «Конструктор UI»', desc: 'Переключатели интерфейса и визуальных блоков' },
-        { key: 'show_categories_tab', label: 'Вкладка «Управление разделами»', desc: 'Структура разделов кухни и бара' },
-        { key: 'show_settings_tab', label: 'Вкладка «Настройки заведения»', desc: 'Реквизиты, контакты, Telegram и пароли' },
-        { key: 'show_theme_tab', label: 'Вкладка «Стиль & Kiosk Display»', desc: 'Цветовая палитра и параметры киоска' },
-        { key: 'show_preview_tab', label: 'Вкладка «QR-коды & Ссылки»', desc: 'Генератор и печать QR-кодов столов' },
-        { key: 'show_analytics_tab', label: 'Вкладка «Аналитика»', desc: 'Показатели, прибыль, меню и подсказки' },
-        { key: 'show_pos_tab', label: 'Вкладка «Касса и счета»', desc: 'Зал, счета столов, оплата и кассовые смены' },
-        { key: 'show_purchasing_tab', label: 'Вкладка «Закупки»', desc: 'Поставщики, план закупок и заявки' },
-        { key: 'show_inventory_tab', label: 'Вкладка «Склад»', desc: 'Остатки, накладные, списания и инвентаризация' },
-        { key: 'show_recipes_tab', label: 'Вкладка «Техкарты»', desc: 'Состав, себестоимость и цех каждого блюда' },
-        { key: 'show_finance_tab', label: 'Вкладка «Финансы»', desc: 'Счета, расходы, прибыль и долги поставщикам' },
-        { key: 'show_overview_tab', label: 'Вкладка «Обзор»', desc: 'Отчёт по каждому модулю и список срочных дел' },
+        { key: 'show_dishes_tab', label: 'Блюда и стоп-лист', desc: 'Управление каталогом блюд, ценами и стоп-листом' },
+        { key: 'show_reservations_tab', label: 'Брони и столы', desc: 'Журнал броней, шахматка и рассадка' },
+        { key: 'show_service_requests_tab', label: 'Вызовы и заказы', desc: 'Запросы гостей со столов' },
+        { key: 'show_staff_tab', label: 'Сотрудники и доступ', desc: 'Управление официантами, хостес, поварами и их правами' },
+        { key: 'show_ui_config_tab', label: 'Конструктор интерфейса', desc: 'Переключатели интерфейса и визуальных блоков' },
+        { key: 'show_categories_tab', label: 'Разделы меню', desc: 'Структура разделов кухни и бара' },
+        { key: 'show_settings_tab', label: 'Заведение', desc: 'Реквизиты, контакты, Telegram и пароли' },
+        { key: 'show_theme_tab', label: 'Оформление', desc: 'Цветовая палитра и параметры киоска' },
+        { key: 'show_preview_tab', label: 'QR-коды и ссылки', desc: 'Генератор и печать QR-кодов столов' },
+        { key: 'show_analytics_tab', label: 'Аналитика', desc: 'Показатели, прибыль, меню и подсказки' },
+        { key: 'show_pos_tab', label: 'Касса и счета', desc: 'Зал, счета столов, оплата и кассовые смены' },
+        { key: 'show_purchasing_tab', label: 'Закупки', desc: 'Поставщики, план закупок и заявки' },
+        { key: 'show_inventory_tab', label: 'Склад', desc: 'Остатки, накладные, списания и инвентаризация' },
+        { key: 'show_recipes_tab', label: 'Техкарты', desc: 'Состав, себестоимость и цех каждого блюда' },
+        { key: 'show_finance_tab', label: 'Финансы', desc: 'Счета, расходы, прибыль и долги поставщикам' },
+        { key: 'show_overview_tab', label: 'Обзор', desc: 'Отчёт по каждому модулю и список срочных дел' },
         { key: 'show_telegram_reports', label: 'Отчёты в Telegram', desc: 'Настройка ежедневных отчётов и срочных оповещений в «Обзоре»' },
-        { key: 'show_team_tab', label: 'Вкладка «График и зарплата»', desc: 'Смены, табель, премии, выплаты и чаевые' },
-        { key: 'show_guests_tab', label: 'Вкладка «Гости и бонусы»', desc: 'База гостей и правила бонусов' },
-        { key: 'show_delivery_tab', label: 'Вкладка «Доставка»', desc: 'Заказы на доставку и самовывоз' }
+        { key: 'show_team_tab', label: 'График и зарплата', desc: 'Смены, табель, премии, выплаты и чаевые' },
+        { key: 'show_guests_tab', label: 'Гости и бонусы', desc: 'База гостей и правила бонусов' },
+        { key: 'show_delivery_tab', label: 'Доставка', desc: 'Заказы на доставку и самовывоз' }
       ]
     },
     {
       id: 'header',
-      title: 'Шапка мобильного меню',
-      icon: Smartphone,
-      color: '#38bdf8',
+      title: 'Меню гостя: шапка',
       items: [
         { key: 'show_brand_name', label: 'Название ресторана', desc: 'Отображение логотипа/бренда сверху' },
-        { key: 'show_table_badge', label: 'Бейдж стола «📍 Стол №...»', desc: 'Индикатор стола, за которым сидит гость' },
+        { key: 'show_table_badge', label: 'Номер стола', desc: 'Индикатор стола, за которым сидит гость' },
         { key: 'show_change_table_btn', label: 'Возможность сменить стол', desc: 'Разрешить гостю менять номер стола вручную' },
         { key: 'show_language_picker', label: 'Переключатель языка (RU/EN/TJ)', desc: 'Выбор языка меню гостем' },
         { key: 'show_categories_drawer', label: 'Кнопка меню «Разделы»', desc: 'Нижнее меню быстрого выбора категории' },
@@ -164,17 +155,15 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
     },
     {
       id: 'dish_card',
-      title: 'Карточка блюда & Видео (Reels)',
-      icon: Utensils,
-      color: 'var(--accent-gold)',
+      title: 'Меню гостя: карточка блюда',
       items: [
-        { key: 'show_sound_toggle', label: 'Кнопка звука ASMR (динамик)', desc: 'Позволяет гостю включать звук шипения/готовки блюда' },
+        { key: 'show_sound_toggle', label: 'Кнопка звука', desc: 'Гость включает звук видео' },
         { key: 'show_slide_counter', label: 'Счетчик слайдов (1/12)', desc: 'Индикатор номера текущего блюда в категории' },
-        { key: 'show_badges', label: 'Маркетинговые бейджи', desc: 'Плашки «Хит», «Выбор Шефа», «NEW», «Острое» поверх видео' },
+        { key: 'show_badges', label: 'Метки блюда', desc: 'Плашки «Хит», «Выбор Шефа», «NEW», «Острое» поверх видео' },
         { key: 'show_price', label: 'Стоимость блюда и валюта', desc: 'Отображение цены позиции' },
         { key: 'show_short_description', label: 'Краткое описание', desc: 'Текст описания под названием блюда' },
-        { key: 'show_sommelier_pairing', label: 'Блок винного пейринга', desc: 'Рекомендация бокала вина / напитка к блюду (+18% к чеку)' },
-        { key: 'show_weight', label: 'Выход блюда / Граммовка', desc: 'Вес порции (например: 350 г или 400 мл)' },
+        { key: 'show_sommelier_pairing', label: 'Рекомендация напитка', desc: 'Напиток, который подходит к блюду' },
+        { key: 'show_weight', label: 'Вес порции', desc: 'Вес порции (например: 350 г или 400 мл)' },
         { key: 'show_calories', label: 'Калории (Ккал / БЖУ)', desc: 'Энергетическая ценность блюда' },
         { key: 'show_allergens', label: 'Предупреждение об аллергенах', desc: 'Орехи, лактоза, глютен и др.' },
         { key: 'show_ingredients', label: 'Полный состав и ингредиенты', desc: 'Подробный список компонентов в карточке' },
@@ -185,22 +174,20 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
     },
     {
       id: 'service_bar',
-      title: 'Нижняя сервисная планка (Вызовы & Счёт)',
-      icon: Bell,
-      color: '#eab308',
+      title: 'Меню гостя: нижняя панель',
       groups: [
         {
-          title: '1. Основные кнопки планки',
+          title: 'Кнопки',
           desc: 'Кнопки, которые видит гость внизу экрана на мобильном телефоне',
           items: [
-            { key: 'show_service_bar', label: 'Вся нижняя планка целиком', desc: 'Главный мастер-переключатель нижней панели' },
+            { key: 'show_service_bar', label: 'Нижняя панель', desc: 'Выключает все кнопки внизу экрана' },
             { key: 'show_call_waiter_btn', label: 'Кнопка «Позвать официанта»', desc: 'Открывает окно выбора специалиста и быстрых просьб' },
             { key: 'show_request_bill_btn', label: 'Кнопка «Счёт»', desc: 'Открывает выбор оплаты (карта/наличные) и оценку визита' },
             { key: 'show_cart_btn', label: 'Кнопка «Заказ (Корзина)»', desc: 'Отображение кнопки корзины со счетчиком блюд' }
           ]
         },
         {
-          title: '2. Дополнительные опции в окне вызова и счёта',
+          title: 'Окно вызова и счёта',
           desc: 'Элементы внутри всплывающего окна гостя',
           items: [
             { key: 'show_quick_requests', label: 'Быстрые просьбы в 1 тап', desc: 'Чипсы: «Лёд и вода», «Приборы и салфетки», «Лимон»...' },
@@ -212,9 +199,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
     },
     {
       id: 'cart',
-      title: 'Корзина и Оформление заказа',
-      icon: ShoppingBag,
-      color: '#10b981',
+      title: 'Корзина и заказ',
       items: [
         { key: 'wishlist_only_mode', label: 'Режим «Список блюд / Блокнот»', desc: 'Корзина работает как список желаний гостя без фиксации чека и отправки на кухню' },
         { key: 'allow_self_ordering', label: 'Кнопка «Отправить заказ на кухню»', desc: 'Прямая отправка заказа в зал/цех' },
@@ -222,76 +207,70 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { 
           key: 'show_service_charge', 
           label: `Сервисный сбор за обслуживание (${currentSvcPercent}%)`, 
-          desc: `Обязательный сбор заведения в чеке гостя (настраивается в «Настройки заведения»). При выключении — сбор не начисляется.` 
+          desc: `Обязательный сбор в счёте гостя. Процент задаётся на странице «Заведение». Если выключить, сбор не начисляется` 
         },
         { 
           key: 'show_tip_tiers', 
           label: 'Добровольные чаевые официанту (10%, 15%, 20%)', 
           desc: 'Кнопки быстрой благодарности персоналу по желанию гостя в корзине' 
         },
-        { key: 'show_live_status_tracker', label: 'Живой трекер статуса заказа', desc: 'Индикатор: Принят -> Готовится -> Подача' },
-        { key: 'show_split_bill', label: 'Калькулятор разделения счета (Split-Bill)', desc: 'Разделение суммы между гостями на 1–6 персон' },
+        { key: 'show_live_status_tracker', label: 'Состояние заказа', desc: 'Принят, готовится, подаётся' },
+        { key: 'show_split_bill', label: 'Деление счёта поровну', desc: 'Разделение суммы между гостями на 1–6 персон' },
         { key: 'show_delivery_btn', label: 'Доставка и самовывоз в корзине', desc: 'Гость оформляет заказ без стола. Нужны модули доставки и кассы' },
-        { key: 'show_smart_item_split', label: 'Умный расчет «Кто что ел + Общий стол»', desc: 'Позволяет отметить личные блюда и разделить общие позиции' },
+        { key: 'show_smart_item_split', label: 'Деление счёта по блюдам', desc: 'Позволяет отметить личные блюда и разделить общие позиции' },
       ]
     },
     {
       id: 'kiosk',
-      title: 'Уличный сенсорный экран (Kiosk Mode)',
-      icon: Tv,
-      color: '#a855f7',
+      title: 'Уличный экран',
       items: [
         { key: 'show_mini_qr', label: 'Мини QR-код на заставке', desc: 'QR-код в углу рекламного видео для прохожих' },
         { key: 'show_booking_btn', label: 'Кнопка «Забронировать стол»', desc: 'Сбор заявок на бронирование с улицы' },
         { key: 'show_qr_bridge_btn', label: 'Кнопка «Забрать меню на телефон»', desc: 'Большой QR-код передачи каталога на смартфон' },
         { key: 'show_details_modal', label: 'Полноэкранная карточка блюда', desc: 'Открытие видео и состава при тапе на блюдо' },
         { key: 'allow_sound_in_modal', label: 'Звук в карточке киоска', desc: 'Разрешить включение звука на уличном экране' },
-        { key: 'show_floor_plan', label: 'Интерактивная карта залов и столов (Floor Plan)', desc: 'Визуальный выбор стола на плане ресторана' }
+        { key: 'show_floor_plan', label: 'Карта залов', desc: 'Визуальный выбор стола на плане ресторана' }
       ]
     },
     {
       id: 'kitchen_pacing',
-      title: 'Кухня, Курсы подачи и Защита от завала',
-      icon: Flame,
-      color: '#f97316',
+      title: 'Подача и загрузка кухни',
       items: [
         { 
           key: 'enable_courses_system', 
-          label: 'Курсовая подача (Курс 1 — Закуски, Курс 2 — Горячее)', 
-          desc: 'Позволяет гостю выбирать порядок подачи блюд. Защищает гриль от перегруза и не дает стейкам остыть. При выключении — заказ идет единым списком.' 
+          label: 'Порядок подачи', 
+          desc: 'Гость выбирает, что подать сначала. Без него заказ идёт одним списком' 
         },
         { 
           key: 'enable_kitchen_pacing', 
-          label: 'Pacing кухни (Лимит посадки 3 стола на 30 мин)', 
-          desc: 'Предотвращает «посадочные пробки», когда хостес сажает весь зал одновременно и кухня встает. При выключении — брони доступны до физической емкости зала.' 
+          label: 'Лимит посадки', 
+          desc: 'Не даёт забронировать слишком много столов на одно время. Без лимита бронь ограничена только числом столов' 
         },
         { 
           key: 'enable_waiter_call_cooldown', 
-          label: `Защита от спама официанта (Пауза ${config.kitchen_pacing?.cooldown_seconds ?? 45} сек)`, 
-          desc: 'Блокирует повторные нажатия вызова с одного стола, спасая персонал от нервного выгорания. Гость видит сообщение и статус вызова.' 
+          label: `Пауза между вызовами, ${config.kitchen_pacing?.cooldown_seconds ?? 45} с`, 
+          desc: 'Стол не может вызывать официанта чаще. Гость видит, что вызов уже принят' 
         }
       ]
     },
     {
       id: 'kds',
-      title: 'Кухонный экран (KDS) & Диспетчер шефа',
-      icon: ChefHat,
-      color: '#10b981',
+      title: 'Экран кухни',
       items: [
         { 
           key: 'enable_kds_system', 
-          label: 'Включить кухонный экран KDS (/kds/:slug)', 
-          desc: 'Заказы гостей моментально отображаются на планшете поваров. Если выключено — ресторан работает по старинке через чек или Telegram без вреда для системы.' 
+          label: 'Экран кухни', 
+          desc: 'Заказы приходят на планшет поваров. Без него кухня работает по чеку или Telegram' 
         },
         { 
           key: 'sound_alerts_enabled', 
           label: 'Звуковой сигнал при новом чеке', 
-          desc: 'Громкий благозвучный гонг в планшете кухни при падении нового заказа от гостя.' 
+          desc: 'Планшет подаёт сигнал при новом заказе' 
         },
         { 
           key: 'notify_waiter_on_ready', 
-          label: 'Пуш официанту «Блюдо готово на раздаче»', 
-          desc: 'Отправляет сигнал и сообщение в Telegram официанту в ту же секунду, когда повар нажал кнопку «Готово».' 
+          label: 'Сообщение официанту о готовности', 
+          desc: 'Приходит в Telegram смены, когда повар нажал «Готово»' 
         },
         { key: 'show_recipe_btn', label: 'Техкарта в заказе', desc: 'Повар открывает состав и технологию блюда. Нужен модуль склада' },
         { key: 'show_stop_btn', label: 'Стоп-лист с экрана кухни', desc: 'Повар снимает блюдо с продажи сам. Нужно право на стоп-лист' },
@@ -302,69 +281,38 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <GlassCard style={{ padding: '24px 30px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-gold)', fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-              <Sliders size={16} />
-              <span>Конструктор отображения UI</span>
-            </div>
-            <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', color: '#fff', margin: '4px 0 0' }}>
-              Управление элементами интерфейса
-            </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 0' }}>
-              Включайте и отключайте любые кнопки, цены, бейджи, звуки и вкладки админки. Изменения моментально сохраняются в БД.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            {savedSuccess && (
-              <span style={{ color: '#10b981', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: '600' }}>
-                <Check size={16} /> Настройки применены!
-              </span>
-            )}
-            <GoldButton
-              variant="primary"
-              size="md"
-              icon={Check}
-              disabled={isSaving}
-              onClick={handleSave}
-            >
-              {isSaving ? 'Сохранение...' : 'Сохранить настройки UI'}
-            </GoldButton>
-          </div>
-        </div>
-      </GlassCard>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div className="ad-sticky">
+        <PageHead actions={(
+          <>
+            {savedSuccess && <span className="ad-tag good" role="status">Сохранено</span>}
+            <Button icon={Check} disabled={isSaving} onClick={handleSave}>{isSaving ? 'Сохраняю…' : 'Сохранить'}</Button>
+          </>
+        )}>
+          Что видят гости и персонал. Изменения вступят в силу после сохранения
+        </PageHead>
+      </div>
 
       {SECTIONS.map((sec) => {
-        const Icon = sec.icon;
         const secConfig = config[sec.id] || {};
 
         return (
-          <GlassCard key={sec.id} style={{ padding: '28px 32px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ width: '36px', height: '36px', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: sec.color }}>
-                  <Icon size={20} />
-                </div>
-                <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-                  {sec.title}
-                </h3>
-              </div>
+          <Card key={sec.id} style={{ padding: '24px 32px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
+              <h3 style={{ fontSize: '16px' }}>{sec.title}</h3>
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   type="button"
                   onClick={() => setAllInSection(sec.id, true)}
-                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', cursor: 'pointer' }}
+                  className="ad-btn outline small"
                 >
                   Включить все
                 </button>
                 <button
                   type="button"
                   onClick={() => setAllInSection(sec.id, false)}
-                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-muted)', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', cursor: 'pointer' }}
+                  className="ad-btn outline small"
                 >
                   Выключить все
                 </button>
@@ -373,149 +321,14 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
 
             {/* If section has structured sub-groups (e.g. Service Bar) */}
             {sec.groups ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                {sec.groups.map((grp, gIdx) => (
-                  <div
-                    key={gIdx}
-                    style={{
-                      backgroundColor: 'rgba(255, 255, 255, 0.015)',
-                      border: '1px solid rgba(255, 255, 255, 0.06)',
-                      borderRadius: '16px',
-                      padding: '18px 20px'
-                    }}
-                  >
-                    <div style={{ marginBottom: '14px' }}>
-                      <div style={{ fontSize: '14px', fontWeight: '700', color: '#fff' }}>
-                        {grp.title}
-                      </div>
-                      {grp.desc && (
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          {grp.desc}
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '12px' }}>
-                      {grp.items.map((item) => {
-                        const isEnabled = secConfig[item.key] !== false;
-                        return (
-                          <div
-                            key={item.key}
-                            onClick={() => toggle(sec.id, item.key)}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '12px 14px',
-                              borderRadius: '12px',
-                              backgroundColor: isEnabled ? 'rgba(212, 175, 55, 0.08)' : 'rgba(255, 255, 255, 0.02)',
-                              border: isEnabled ? '1px solid rgba(212, 175, 55, 0.3)' : '1px solid rgba(255, 255, 255, 0.06)',
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease'
-                            }}
-                          >
-                            <div style={{ flex: 1, paddingRight: '12px' }}>
-                              <div style={{ fontSize: '13px', fontWeight: '600', color: isEnabled ? '#fff' : 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                {isEnabled ? <Eye size={14} color="var(--accent-gold)" /> : <EyeOff size={14} color="var(--text-dim)" />}
-                                <span>{item.label}</span>
-                              </div>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                {item.desc}
-                              </div>
-                            </div>
-
-                            <div
-                              style={{
-                                width: '40px',
-                                height: '22px',
-                                borderRadius: '11px',
-                                backgroundColor: isEnabled ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.15)',
-                                position: 'relative',
-                                transition: 'background-color 0.2s ease',
-                                flexShrink: 0
-                              }}
-                            >
-                              <div
-                                style={{
-                                  width: '18px',
-                                  height: '18px',
-                                  borderRadius: '50%',
-                                  backgroundColor: isEnabled ? '#000' : '#fff',
-                                  position: 'absolute',
-                                  top: '2px',
-                                  left: isEnabled ? '20px' : '2px',
-                                  transition: 'left 0.2s ease',
-                                  boxShadow: '0 2px 4px rgba(0,0,0,0.4)'
-                                }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              sec.groups.map((group) => (
+                <div key={group.title} style={{ marginTop: '16px' }}>
+                  <h4 style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-dim)' }}>{group.title}</h4>
+                  <Toggles items={group.items} config={secConfig} onToggle={(key) => toggle(sec.id, key)} />
+                </div>
+              ))
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '14px' }}>
-                {sec.items.map((item) => {
-                  const isEnabled = secConfig[item.key] !== false;
-
-                  return (
-                    <div
-                      key={item.key}
-                      onClick={() => toggle(sec.id, item.key)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '14px 16px',
-                        borderRadius: '14px',
-                        backgroundColor: isEnabled ? 'rgba(212, 175, 55, 0.08)' : 'rgba(255, 255, 255, 0.02)',
-                        border: isEnabled ? '1px solid rgba(212, 175, 55, 0.3)' : '1px solid rgba(255, 255, 255, 0.06)',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <div style={{ flex: 1, paddingRight: '12px' }}>
-                        <div style={{ fontSize: '13px', fontWeight: '600', color: isEnabled ? '#fff' : 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {isEnabled ? <Eye size={14} color="var(--accent-gold)" /> : <EyeOff size={14} color="var(--text-dim)" />}
-                          <span>{item.label}</span>
-                        </div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          {item.desc}
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          width: '44px',
-                          height: '24px',
-                          borderRadius: '12px',
-                          backgroundColor: isEnabled ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.15)',
-                          position: 'relative',
-                          transition: 'background-color 0.2s ease',
-                          flexShrink: 0
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: '20px',
-                            height: '20px',
-                            borderRadius: '50%',
-                            backgroundColor: isEnabled ? '#000' : '#fff',
-                            position: 'absolute',
-                            top: '2px',
-                            left: isEnabled ? '22px' : '2px',
-                            transition: 'left 0.2s ease',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.4)'
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <Toggles items={sec.items} config={secConfig} onToggle={(key) => toggle(sec.id, key)} />
             )}
 
             {sec.id === 'service_bar' && (
@@ -537,15 +350,15 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                     <div style={{
                       marginTop: '20px',
                       padding: '20px',
-                      backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                      borderRadius: '16px',
-                      border: '1px solid rgba(212, 175, 55, 0.25)'
+                      backgroundColor: 'var(--surface-1)',
+                      borderRadius: '12px',
+                      border: '1px solid var(--line-strong)'
                     }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
                         <div>
-                          <div style={{ fontSize: '15px', fontWeight: '700', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span>🛎️ Кнопки вызова («Кого пригласить к столу»)</span>
-                            <span style={{ fontSize: '11px', color: 'var(--accent-gold)', background: 'rgba(212,175,55,0.15)', padding: '2px 8px', borderRadius: '10px' }}>
+                          <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span>Кого может позвать гость</span>
+                            <span style={{ fontSize: '12px', color: 'var(--accent-gold)', background: 'var(--accent-soft)', padding: '2px 8px', borderRadius: '8px' }}>
                               {staffList.length} кнопок
                             </span>
                           </div>
@@ -558,7 +371,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                       {/* Buttons list */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
                         {staffList.length === 0 ? (
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '10px 0' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '8px 0' }}>
                             Все кнопки удалены. Добавьте нужные кнопки ниже.
                           </div>
                         ) : (
@@ -572,24 +385,24 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                                   alignItems: 'center',
                                   justifyContent: 'space-between',
                                   padding: '12px 16px',
-                                  backgroundColor: 'rgba(0, 0, 0, 0.35)',
-                                  borderRadius: '12px',
-                                  border: isBtnActive ? '1px solid rgba(212,175,55,0.25)' : '1px solid rgba(255, 255, 255, 0.08)'
+                                  backgroundColor: 'var(--field)',
+                                  borderRadius: '8px',
+                                  border: isBtnActive ? '1px solid var(--line-strong)' : '1px solid var(--line)'
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                  <span style={{ fontSize: '22px' }}>{btn.icon || '🛎️'}</span>
+                                  <span style={{ fontSize: '18px' }}>{btn.icon || '🛎️'}</span>
                                   <div>
-                                    <div style={{ fontSize: '14px', fontWeight: '600', color: isBtnActive ? '#fff' : 'var(--text-muted)' }}>
+                                    <div style={{ fontSize: '14px', fontWeight: '500', color: isBtnActive ? 'var(--text-main)' : 'var(--text-muted)' }}>
                                       {btn.label}
                                     </div>
-                                    <div style={{ fontSize: '11px', color: isBtnActive ? 'var(--accent-gold)' : 'var(--text-dim)', marginTop: '1px' }}>
-                                      {isBtnActive ? '✓ Активна на экране гостя' : '✕ Скрыта от гостей'}
+                                    <div style={{ fontSize: '12px', color: isBtnActive ? 'var(--accent-gold)' : 'var(--text-dim)', marginTop: '1px' }}>
+                                      {isBtnActive ? 'Видна гостю' : 'Скрыта'}
                                     </div>
                                   </div>
                                 </div>
 
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -606,13 +419,13 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                                       }));
                                     }}
                                     style={{
-                                      background: isBtnActive ? 'rgba(212, 175, 55, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+                                      background: isBtnActive ? 'var(--accent-soft)' : 'var(--surface-2)',
                                       color: isBtnActive ? 'var(--accent-gold)' : 'var(--text-muted)',
-                                      border: isBtnActive ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
+                                      border: isBtnActive ? '1px solid var(--accent-gold)' : '1px solid var(--line)',
                                       borderRadius: '8px',
                                       padding: '6px 12px',
-                                      fontSize: '11px',
-                                      fontWeight: '600',
+                                      fontSize: '12px',
+                                      fontWeight: '500',
                                       cursor: 'pointer'
                                     }}
                                   >
@@ -632,19 +445,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                                         }
                                       }));
                                     }}
-                                    style={{
-                                      background: 'rgba(239, 68, 68, 0.12)',
-                                      color: '#f87171',
-                                      border: '1px solid rgba(239, 68, 68, 0.3)',
-                                      borderRadius: '8px',
-                                      padding: '6px 10px',
-                                      cursor: 'pointer',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      fontSize: '11px',
-                                      fontWeight: '600'
-                                    }}
+                                    className="ad-btn danger small"
                                     title="Удалить кнопку навсегда"
                                   >
                                     <Trash2 size={13} />
@@ -663,24 +464,15 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                         gap: '8px',
                         alignItems: 'center',
                         flexWrap: 'wrap',
-                        padding: '14px',
-                        backgroundColor: 'rgba(0, 0, 0, 0.45)',
-                        borderRadius: '12px',
-                        border: '1px dashed rgba(212, 175, 55, 0.3)'
+                        padding: '12px',
+                        backgroundColor: 'var(--field)',
+                        borderRadius: '8px',
+                        border: '1px solid var(--line-strong)'
                       }}>
                         <select
                           value={newBtnIcon}
                           onChange={(e) => setNewBtnIcon(e.target.value)}
-                          style={{
-                            backgroundColor: 'rgba(20, 20, 25, 0.95)',
-                            border: '1px solid rgba(255,255,255,0.15)',
-                            color: '#fff',
-                            borderRadius: '8px',
-                            padding: '8px 10px',
-                            fontSize: '16px',
-                            cursor: 'pointer',
-                            outline: 'none'
-                          }}
+                          className="ad-input"
                         >
                           <option value="🛎️">🛎️ Официант / Звонок</option>
                           <option value="🍷">🍷 Сомелье</option>
@@ -728,20 +520,10 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                               }
                             }
                           }}
-                          style={{
-                            flex: 1,
-                            minWidth: '220px',
-                            backgroundColor: 'rgba(20, 20, 25, 0.95)',
-                            border: '1px solid rgba(255,255,255,0.15)',
-                            color: '#fff',
-                            borderRadius: '8px',
-                            padding: '8px 12px',
-                            fontSize: '13px',
-                            outline: 'none'
-                          }}
+                          className="ad-input" style={{ flex: 1, minWidth: '220px' }}
                         />
 
-                        <GoldButton
+                        <Button
                           variant="primary"
                           type="button"
                           icon={Plus}
@@ -768,7 +550,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                           style={{ padding: '8px 16px', fontSize: '13px' }}
                         >
                           Добавить кнопку
-                        </GoldButton>
+                        </Button>
                       </div>
                     </div>
                   );
@@ -778,14 +560,14 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                 <div style={{
                   marginTop: '16px',
                   padding: '20px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  borderRadius: '16px',
-                  border: '1px solid rgba(212, 175, 55, 0.2)'
+                  backgroundColor: 'var(--surface-1)',
+                  borderRadius: '12px',
+                  border: '1px solid var(--line-strong)'
                 }}>
-                  <div style={{ marginBottom: '14px' }}>
-                    <div style={{ fontSize: '14px', fontWeight: '700', color: '#fff', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span>🧊 5. Список быстрых просьб к столу</span>
-                      <span style={{ fontSize: '11px', color: 'var(--accent-gold)', background: 'rgba(212,175,55,0.15)', padding: '2px 8px', borderRadius: '10px' }}>
+                  <div style={{ marginBottom: '12px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span>Быстрые просьбы</span>
+                      <span style={{ fontSize: '12px', color: 'var(--accent-gold)', background: 'var(--accent-soft)', padding: '2px 8px', borderRadius: '8px' }}>
                         {(secConfig.quick_requests_list || [
                           '🧊 Лёд и вода',
                           '🥢 Приборы и салфетки',
@@ -800,7 +582,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
                     {(secConfig.quick_requests_list || [
                       '🧊 Лёд и вода',
                       '🥢 Приборы и салфетки',
@@ -814,12 +596,12 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                           display: 'flex',
                           alignItems: 'center',
                           gap: '6px',
-                          backgroundColor: 'rgba(212, 175, 55, 0.1)',
-                          border: '1px solid rgba(212, 175, 55, 0.3)',
-                          borderRadius: '20px',
+                          backgroundColor: 'var(--accent-soft)',
+                          border: '1px solid var(--line-strong)',
+                          borderRadius: '8px',
                           padding: '6px 12px',
                           fontSize: '12px',
-                          color: '#fff'
+                          color: 'var(--text-main)'
                         }}
                       >
                         <span>{req}</span>
@@ -842,17 +624,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                               }
                             }));
                           }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#f87171',
-                            cursor: 'pointer',
-                            padding: '0 2px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            fontSize: '14px',
-                            fontWeight: '700'
-                          }}
+                          className="ad-btn danger"
                           title="Удалить просьбу"
                         >
                           ✕
@@ -889,18 +661,9 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                           }
                         }
                       }}
-                      style={{
-                        flex: 1,
-                        backgroundColor: 'rgba(20, 20, 25, 0.9)',
-                        border: '1px solid rgba(255,255,255,0.15)',
-                        color: '#fff',
-                        borderRadius: '8px',
-                        padding: '8px 12px',
-                        fontSize: '13px',
-                        outline: 'none'
-                      }}
+                      className="ad-input" style={{ flex: 1 }}
                     />
-                    <GoldButton
+                    <Button
                       variant="outline"
                       type="button"
                       icon={Plus}
@@ -922,10 +685,10 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                         }));
                         setNewQuickReqText('');
                       }}
-                      style={{ padding: '8px 14px', fontSize: '12px' }}
+                      style={{ padding: '8px 12px', fontSize: '12px' }}
                     >
                       Добавить
-                    </GoldButton>
+                    </Button>
                   </div>
                 </div>
               </>
@@ -936,16 +699,16 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                   gridColumn: '1 / -1',
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                  gap: '14px',
-                  marginTop: '10px',
+                  gap: '12px',
+                  marginTop: '8px',
                   padding: '16px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                  borderRadius: '14px',
-                  border: '1px solid rgba(255, 255, 255, 0.06)'
+                  backgroundColor: 'var(--surface-1)',
+                  borderRadius: '12px',
+                  border: '1px solid var(--line)'
                 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                      Задержка на повторный вызов официанта (секунд):
+                      Пауза между вызовами, секунд
                     </label>
                     <input
                       type="number"
@@ -959,21 +722,12 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                           cooldown_seconds: parseInt(e.target.value, 10) || 45
                         }
                       }))}
-                      style={{
-                        width: '100%',
-                        backgroundColor: 'rgba(0,0,0,0.5)',
-                        border: '1px solid rgba(255,255,255,0.12)',
-                        borderRadius: '8px',
-                        padding: '10px 12px',
-                        color: 'var(--accent-gold)',
-                        fontWeight: '700',
-                        fontSize: '14px'
-                      }}
+                      className="ad-input"
                     />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                      Лимит новых столов на один 30-мин слот (Pacing кухни):
+                      Столов на одно время, не больше
                     </label>
                     <input
                       type="number"
@@ -987,36 +741,14 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
                           max_pacing_tables_per_slot: parseInt(e.target.value, 10) || 3
                         }
                       }))}
-                      style={{
-                        width: '100%',
-                        backgroundColor: 'rgba(0,0,0,0.5)',
-                        border: '1px solid rgba(255,255,255,0.12)',
-                        borderRadius: '8px',
-                        padding: '10px 12px',
-                        color: 'var(--accent-gold)',
-                        fontWeight: '700',
-                        fontSize: '14px'
-                      }}
+                      className="ad-input"
                     />
                   </div>
                 </div>
               )}
-          </GlassCard>
+          </Card>
         );
       })}
-
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
-        <GoldButton
-          variant="primary"
-          size="lg"
-          icon={Check}
-          disabled={isSaving}
-          onClick={handleSave}
-          style={{ minWidth: '240px', justifyContent: 'center' }}
-        >
-          {isSaving ? 'Сохранение...' : 'Применить настройки UI'}
-        </GoldButton>
-      </div>
     </div>
   );
 };

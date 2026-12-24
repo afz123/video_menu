@@ -230,7 +230,7 @@ export const InteractiveFloorPlan = ({
               transition: 'all 0.15s ease'
             }}
           >
-            <span>🗺️ 3D-План этажа</span>
+            <span>План зала</span>
           </button>
 
           <button
@@ -252,7 +252,7 @@ export const InteractiveFloorPlan = ({
             }}
           >
             <List size={14} />
-            <span>📋 Списком</span>
+            <span>Списком</span>
           </button>
         </div>
 

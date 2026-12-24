@@ -1,25 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { GlassCard } from '../../components/ui/GlassCard';
+import { Banner, Button, Card, PageHead, SectionTitle, Segments, Switch } from './ui';
 import { REMOVE_TELEGRAM, telegramPayload } from './telegramSettings';
-import { GoldButton } from '../../components/ui/GoldButton';
 import { menuService } from '../../services/menuService';
 import { AVAILABLE_LANGUAGES } from '../../context/LanguageContext';
-import {
-  Building2,
-  Save,
-  Globe,
-  Sparkles,
-  Phone,
-  MapPin,
-  Clock,
-  Link,
-  CheckCircle,
-  AlertCircle,
-  ExternalLink,
-  Bell,
-  Percent,
-  Send
-} from 'lucide-react';
+import { Save, Phone, Link, CheckCircle, AlertCircle, ExternalLink, Send } from 'lucide-react';
 
 export const RestaurantSettings = ({
   restaurant,
@@ -217,167 +201,74 @@ export const RestaurantSettings = ({
   const menuUrl = `${window.location.origin}/menu/${formData.slug || 'asr-royale'}`;
 
   return (
-    <div style={{ maxWidth: '960px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '28px' }}>
-      {/* Header bar */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px'
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-gold)', fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '4px' }}>
-            <Building2 size={16} />
-            <span>Профиль & Брендинг</span>
-          </div>
-          <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', color: '#fff', margin: 0 }}>
-            Настройки заведения
-          </h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: '4px 0 0' }}>
-            Измените название, слоган, языки меню и контактные данные вашего ресторана
-          </p>
-        </div>
+    <div style={{ maxWidth: '960px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <PageHead actions={<Button icon={Save} disabled={isSaving} onClick={handleSave}>{isSaving ? 'Сохраняю…' : 'Сохранить'}</Button>}>
+        Название, языки меню, контакты, валюта и Telegram смены
+      </PageHead>
 
-        <GoldButton
-          variant="primary"
-          size="md"
-          icon={Save}
-          disabled={isSaving}
-          onClick={handleSave}
-        >
-          {isSaving ? 'Сохранение...' : 'Сохранить изменения'}
-        </GoldButton>
-      </div>
-
-      {/* Notification Toast */}
-      {notification && (
-        <div
-          style={{
-            padding: '14px 18px',
-            borderRadius: '12px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            fontSize: '14px',
-            fontWeight: '600',
-            backgroundColor: notification.type === 'success' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-            border: notification.type === 'success' ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(239, 68, 68, 0.4)',
-            color: notification.type === 'success' ? '#34d399' : '#f87171'
-          }}
-        >
-          {notification.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
-          <span>{notification.text}</span>
-        </div>
-      )}
+      {notification && <Banner kind={notification.type === 'success' ? 'good' : 'bad'}>{notification.text}</Banner>}
 
       {/* SECTION 1: Brand & Identity */}
-      <GlassCard style={{ padding: '28px 32px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '22px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px' }}>
-          <Sparkles size={20} style={{ color: 'var(--accent-gold)' }} />
-          <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-            Основная информация о заведении
-          </h3>
-        </div>
+      <Card style={{ padding: '24px 32px' }}>
+        <SectionTitle>О заведении</SectionTitle>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
           {/* Restaurant Name */}
           <div style={{ gridColumn: '1 / -1' }}>
-            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              Название ресторана *
+            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+              Название
             </label>
             <input
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               placeholder="Например: ASR Maison Royale, Ресторан Памир, Steakhouse..."
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid var(--glass-border)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: '#fff',
-                fontSize: '16px',
-                fontWeight: '600',
-                outline: 'none'
-              }}
+              className="ad-input"
             />
             <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '4px' }}>
-              Отображается в шапке мобильного меню гостя и на главной странице панели
+              Видно гостю в шапке меню
             </div>
           </div>
 
           {/* Tagline */}
           <div>
-            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              Слоган / Подзаголовок
+            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+              Подзаголовок
             </label>
             <input
               type="text"
               value={formData.tagline}
               onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
               placeholder="Например: Haute Cuisine & Dry-Aged Steaks"
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: '#fff',
-                fontSize: '14px',
-                outline: 'none'
-              }}
+              className="ad-input"
             />
           </div>
 
           {/* Slug */}
           <div>
-            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              URL-идентификатор (Slug)
+            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+              Адрес страницы
             </label>
             <input
               type="text"
               value={formData.slug}
               onChange={(e) => setFormData({ ...formData, slug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })}
               placeholder="asr-royale"
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: 'var(--accent-gold)',
-                fontSize: '14px',
-                fontFamily: 'monospace',
-                outline: 'none'
-              }}
+              className="ad-input" style={{ fontFamily: 'monospace' }}
             />
           </div>
 
           {/* Description */}
           <div style={{ gridColumn: '1 / -1' }}>
-            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              Описание и концепция ресторана
+            <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+              Описание
             </label>
             <textarea
               rows={3}
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               placeholder="Расскажите о концепции, шеф-поваре или ключевых особенностях заведения..."
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: '#fff',
-                fontSize: '14px',
-                outline: 'none',
-                resize: 'vertical'
-              }}
+              className="ad-input" style={{ resize: 'vertical' }}
             />
           </div>
         </div>
@@ -386,10 +277,8 @@ export const RestaurantSettings = ({
         <div
           style={{
             marginTop: '20px',
-            padding: '14px 18px',
-            borderRadius: '12px',
-            backgroundColor: 'rgba(212, 175, 55, 0.06)',
-            border: '1px dashed rgba(212, 175, 55, 0.3)',
+            paddingTop: '16px',
+            borderTop: '1px solid var(--line)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -398,191 +287,84 @@ export const RestaurantSettings = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>
-            <Link size={15} style={{ color: 'var(--accent-gold)' }} />
             <span>Ссылка на меню гостя:</span>
-            <span style={{ color: 'var(--accent-gold)', fontWeight: '600' }}>{menuUrl}</span>
+            <span style={{ color: 'var(--accent-gold)', fontWeight: '500' }}>{menuUrl}</span>
           </div>
 
           <a href={menuUrl} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-            <GoldButton variant="outline" size="sm" icon={ExternalLink}>
-              Проверить меню
-            </GoldButton>
+            <Button variant="outline" size="sm" icon={ExternalLink}>
+              Открыть меню
+            </Button>
           </a>
         </div>
-      </GlassCard>
+      </Card>
 
       {/* SECTION 2: Languages & Localization */}
-      <GlassCard style={{ padding: '28px 32px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '22px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px' }}>
-          <Globe size={20} style={{ color: 'var(--accent-gold)' }} />
-          <div>
-            <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-              Языки меню для гостей
-            </h3>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              Выберите языки, которые будут отображаться в мобильном переключателе гостя
-            </p>
-          </div>
-        </div>
+      <Card style={{ padding: '24px 32px' }}>
+        <SectionTitle hint="Гость переключает их в шапке меню">Языки меню</SectionTitle>
 
         {/* Default language selector */}
         <div style={{ marginBottom: '24px' }}>
-          <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '10px', fontWeight: '600' }}>
-            Основной язык по умолчанию:
+          <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+            Основной язык
           </label>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            {formData.supported_locales.map((code) => {
-              const langInfo = AVAILABLE_LANGUAGES.find((l) => l.code === code) || { flag: '🌐', label: code };
-              const isDefault = formData.default_locale === code;
-
-              return (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, default_locale: code })}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: '20px',
-                    fontSize: '13px',
-                    fontWeight: isDefault ? '700' : '500',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    border: isDefault ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
-                    backgroundColor: isDefault ? 'rgba(212, 175, 55, 0.15)' : 'rgba(255, 255, 255, 0.04)',
-                    color: isDefault ? 'var(--accent-gold-light)' : 'var(--text-main)',
-                    transition: 'all 0.2s ease'
-                  }}
-                >
-                  <span style={{ fontWeight: '800', fontSize: '11px', color: isDefault ? 'var(--accent-gold)' : 'var(--text-muted)' }}>{langInfo.short}</span>
-                  <span>{langInfo.label}</span>
-                  {isDefault && <span style={{ fontSize: '10px', color: 'var(--accent-gold)', marginLeft: '4px' }}>★ По умолчанию</span>}
-                </button>
-              );
-            })}
-          </div>
+          <Segments label="Основной язык" value={formData.default_locale} onChange={(code) => setFormData({ ...formData, default_locale: code })}
+            items={formData.supported_locales.map((code) => ({ id: code, label: AVAILABLE_LANGUAGES.find((l) => l.code === code)?.label || code }))} />
         </div>
 
         {/* Supported Languages Toggles */}
         <div>
-          <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px', fontWeight: '600' }}>
-            Доступные языки в меню (нажмите для включения/выключения):
+          <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px', fontWeight: '500' }}>
+            Языки, доступные гостю
           </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '10px' }}>
-            {AVAILABLE_LANGUAGES.map((lang) => {
-              const isEnabled = formData.supported_locales.includes(lang.code);
-
-              return (
-                <button
-                  key={lang.code}
-                  type="button"
-                  onClick={() => handleToggleLocale(lang.code)}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '12px',
-                    border: isEnabled ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.08)',
-                    backgroundColor: isEnabled ? 'rgba(212, 175, 55, 0.12)' : 'rgba(255, 255, 255, 0.02)',
-                    color: isEnabled ? '#fff' : 'var(--text-dim)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: '13px',
-                    fontWeight: isEnabled ? '600' : '400',
-                    transition: 'all 0.2s ease'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: '800', fontSize: '12px', color: 'var(--accent-gold)', width: '26px' }}>{lang.short}</span>
-                    <span>{lang.label}</span>
-                  </div>
-                  <span
-                    style={{
-                      width: '18px',
-                      height: '18px',
-                      borderRadius: '50%',
-                      backgroundColor: isEnabled ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.1)',
-                      color: '#09090b',
-                      fontSize: '11px',
-                      fontWeight: '800',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                  >
-                    {isEnabled ? '✓' : ''}
-                  </span>
-                </button>
-              );
-            })}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', columnGap: '32px' }}>
+            {AVAILABLE_LANGUAGES.map((lang) => (
+              <div key={lang.code} className="ad-toggle">
+                <span>{lang.label}</span>
+                <Switch on={formData.supported_locales.includes(lang.code)} onChange={() => handleToggleLocale(lang.code)} label={lang.label} />
+              </div>
+            ))}
           </div>
         </div>
-      </GlassCard>
+      </Card>
 
       {/* SECTION 3: Contacts & Operations */}
-      <GlassCard style={{ padding: '28px 32px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '22px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px' }}>
-          <Clock size={20} style={{ color: 'var(--accent-gold)' }} />
-          <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-            Контакты и режим работы
-          </h3>
-        </div>
+      <Card style={{ padding: '24px 32px' }}>
+        <SectionTitle>Контакты и часы работы</SectionTitle>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px' }}>
           {/* Phone */}
           <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              <Phone size={14} style={{ color: 'var(--accent-gold)' }} />
-              <span>Телефон резерва столов</span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+              <span>Телефон для брони</span>
             </label>
             <input
               type="text"
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
               placeholder="+992 900 00 00 00"
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: '#fff',
-                fontSize: '14px',
-                outline: 'none'
-              }}
+              className="ad-input"
             />
           </div>
 
           {/* Address */}
           <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              <MapPin size={14} style={{ color: 'var(--accent-gold)' }} />
-              <span>Адрес ресторана</span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+              <span>Адрес</span>
             </label>
             <input
               type="text"
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               placeholder="пр. Рудаки, 12"
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: '#fff',
-                fontSize: '14px',
-                outline: 'none'
-              }}
+              className="ad-input"
             />
           </div>
 
           {/* Working hours */}
           <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-              <Clock size={14} style={{ color: 'var(--accent-gold)' }} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
               <span>Время работы</span>
             </label>
             <input
@@ -590,43 +372,22 @@ export const RestaurantSettings = ({
               value={formData.hours}
               onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
               placeholder="11:00 — 23:00 ежедневно"
-              style={{
-                width: '100%',
-                backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '12px',
-                padding: '12px 16px',
-                color: '#fff',
-                fontSize: '14px',
-                outline: 'none'
-              }}
+              className="ad-input"
             />
           </div>
         </div>
-      </GlassCard>
+      </Card>
 
       {/* SECTION 4: Restaurant Economics & Currency */}
-      <GlassCard style={{ padding: '28px 32px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '10px', backgroundColor: 'rgba(212, 175, 55, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-gold)' }}>
-            <Percent size={18} />
-          </div>
-          <div>
-            <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-              Экономика и Валюта заведения
-            </h3>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-              Основная валюта заведения и процент за обслуживание (Service Charge)
-            </p>
-          </div>
-        </div>
+      <Card style={{ padding: '24px 32px' }}>
+        <SectionTitle hint="Действуют в меню, счёте, на уличном экране и в сообщениях Telegram">Валюта и обслуживание</SectionTitle>
 
         {/* Currency Selector */}
-        <div style={{ marginBottom: '22px' }}>
-          <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-            Основная валюта заведения (Currency):
+        <div style={{ marginBottom: '20px' }}>
+          <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+            Валюта
           </label>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '8px' }}>
+          <div className="ad-segments" role="group" aria-label="Валюта">
             {[
               { code: 'TJS', label: 'TJS (Сомони)', symbol: 'смн' },
               { code: 'RUB', label: 'RUB (Рубли)', symbol: '₽' },
@@ -638,41 +399,23 @@ export const RestaurantSettings = ({
             ].map((c) => {
               const isSelected = formData.currency === c.code;
               return (
-                <button
-                  key={c.code}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, currency: c.code })}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: '10px',
-                    border: isSelected ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
-                    backgroundColor: isSelected ? 'rgba(212, 175, 55, 0.18)' : 'rgba(255, 255, 255, 0.03)',
-                    color: isSelected ? 'var(--accent-gold-light)' : 'var(--text-main)',
-                    fontWeight: isSelected ? '700' : '500',
-                    fontSize: '13px',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <span style={{ fontWeight: '700', color: isSelected ? 'var(--accent-gold)' : 'var(--text-muted)', marginRight: '4px' }}>{c.symbol}</span>
-                  <span>{c.code}</span>
+                <button key={c.code} type="button" aria-pressed={isSelected} title={c.label}
+                  onClick={() => setFormData({ ...formData, currency: c.code })}>
+                  {c.code} <small>{c.symbol}</small>
                 </button>
               );
             })}
           </div>
-          <p style={{ fontSize: '11px', color: 'var(--text-dim)', margin: 0 }}>
-            Выбранная валюта <b style={{ color: 'var(--accent-gold)' }}>{formData.currency}</b> автоматически подставляется в меню, корзину гостя, уличный киоск и чеки Telegram.
-          </p>
         </div>
 
         {/* Service Charge Sub-section */}
-        <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.06)', paddingTop: '18px' }}>
+        <div style={{ borderTop: '1px solid var(--line)', paddingTop: '16px' }}>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <div style={{ width: '160px' }}>
-              <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: '600' }}>
-                Процент в чеке (%):
+              <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: '500' }}>
+                Процент обслуживания
               </label>
               <div style={{ position: 'relative' }}>
                 <input
@@ -682,19 +425,9 @@ export const RestaurantSettings = ({
                   step="0.5"
                   value={formData.service_charge_percent}
                   onChange={(e) => setFormData({ ...formData, service_charge_percent: e.target.value })}
-                  style={{
-                    width: '100%',
-                    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                    border: '1px solid rgba(212, 175, 55, 0.4)',
-                    borderRadius: '12px',
-                    padding: '12px 36px 12px 16px',
-                    color: 'var(--accent-gold)',
-                    fontSize: '18px',
-                    fontWeight: '700',
-                    outline: 'none'
-                  }}
+                  className="ad-input" style={{ padding: '12px 32px 12px 16px' }}
                 />
-                <span style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--accent-gold)', fontWeight: '700' }}>
+                <span style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--accent-gold)', fontWeight: '600' }}>
                   %
                 </span>
               </div>
@@ -702,106 +435,42 @@ export const RestaurantSettings = ({
 
             {/* Quick Presets */}
             <div>
-              <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-                Быстрый выбор стандарта заведения:
+              <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+                Частые значения
               </label>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                {[0, 10, 12, 15, 20].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => setFormData({ ...formData, service_charge_percent: pct })}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '10px',
-                      border: Number(formData.service_charge_percent) === pct ? '1px solid var(--accent-gold)' : '1px solid rgba(255, 255, 255, 0.1)',
-                      backgroundColor: Number(formData.service_charge_percent) === pct ? 'rgba(212, 175, 55, 0.18)' : 'rgba(255, 255, 255, 0.03)',
-                      color: Number(formData.service_charge_percent) === pct ? 'var(--accent-gold-light)' : 'var(--text-main)',
-                      fontWeight: Number(formData.service_charge_percent) === pct ? '700' : '500',
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    {pct === 0 ? 'Без наценки (0%)' : `${pct}%`}
-                  </button>
-                ))}
-              </div>
+              <Segments label="Процент обслуживания" value={Number(formData.service_charge_percent)}
+                onChange={(pct) => setFormData({ ...formData, service_charge_percent: pct })}
+                items={[0, 10, 12, 15, 20].map((pct) => ({ id: pct, label: pct === 0 ? 'Без сбора' : `${pct}%` }))} />
             </div>
           </div>
           <p style={{ fontSize: '12px', color: 'var(--text-dim)', margin: 0 }}>
-            💡 Пример: при заказе стейка за 300 TJS с обслуживанием {formData.service_charge_percent}% гость увидит: блюда 300 TJS + обслуживание {(300 * (Number(formData.service_charge_percent) / 100)).toFixed(1)} TJS = Итого к оплате {(300 * (1 + Number(formData.service_charge_percent) / 100)).toFixed(1)} TJS.
+            Счёт на 300 {formData.currency}: обслуживание {(3 * Number(formData.service_charge_percent)).toFixed(1)}, к оплате {(300 + 3 * Number(formData.service_charge_percent)).toFixed(1)} {formData.currency}
           </p>
         </div>
         </div>
-      </GlassCard>
+      </Card>
 
       {/* SECTION 5: Telegram Bot Live Dispatch Notifications */}
-      <GlassCard style={{ padding: '28px 32px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ width: '36px', height: '36px', borderRadius: '10px', backgroundColor: 'rgba(56, 189, 248, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38bdf8' }}>
-              <Send size={18} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-                Telegram-оповещения персонала (Смена официантов)
-              </h3>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                Мгновенная доставка вызовов официанта, запросов счёта и заказов прямо в Telegram-чат смены
-              </p>
-            </div>
+      <Card style={{ padding: '24px 32px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', borderBottom: '1px solid var(--line)', paddingBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+          <div className="ad-section" style={{ margin: 0 }}>
+            <h3>Telegram смены</h3>
+            <p>Вызовы, просьбы принести счёт и заказы приходят в чат персонала</p>
           </div>
 
           {/* Status & Toggle Switch */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            {formData.telegram_enabled && botReady && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
-                  padding: '6px 12px',
-                  borderRadius: '20px',
-                  fontSize: '12px',
-                  fontWeight: '600',
-                  color: '#10b981'
-                }}
-              >
-                <span
-                  style={{
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    backgroundColor: '#10b981',
-                    boxShadow: '0 0 8px #10b981'
-                  }}
-                />
-                Интеграция активна
-              </div>
-            )}
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
-              <span style={{ fontSize: '13px', fontWeight: '600', color: formData.telegram_enabled ? '#38bdf8' : 'var(--text-muted)' }}>
-                {formData.telegram_enabled ? 'Включено' : 'Выключено'}
-              </span>
-              <input
-                type="checkbox"
-                checked={formData.telegram_enabled}
-                onChange={(e) => setFormData({ ...formData, telegram_enabled: e.target.checked })}
-                style={{ width: '18px', height: '18px', accentColor: '#38bdf8', cursor: 'pointer' }}
-              />
-            </label>
+            {formData.telegram_enabled && botReady && <span className="ad-tag good">Работает</span>}
+            <Switch on={formData.telegram_enabled} onChange={(on) => setFormData({ ...formData, telegram_enabled: on })} label="Отправлять сообщения в Telegram" />
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '18px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
             {/* Bot Token */}
             <div>
-              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-                Telegram Bot Token:
+              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+                Токен бота
               </label>
               <input
                 type="text"
@@ -809,90 +478,48 @@ export const RestaurantSettings = ({
                 onChange={(e) => setFormData({ ...formData, telegram_bot_token: e.target.value })}
                 autoComplete="off"
                 placeholder={hasBotToken ? 'Токен сохранён. Введите новый, чтобы заменить' : '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ'}
-                style={{
-                  width: '100%',
-                  backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '12px',
-                  padding: '12px 16px',
-                  color: '#fff',
-                  fontSize: '13px',
-                  fontFamily: 'monospace',
-                  outline: 'none'
-                }}
+                className="ad-input" style={{ fontFamily: 'monospace' }}
               />
-              <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginTop: '4px' }}>
-                Создайте бота через @BotFather в Telegram и скопируйте API токен
+              <span style={{ display: 'block', fontSize: '12px', color: 'var(--text-dim)', marginTop: '4px' }}>
+                Создайте бота у @BotFather и скопируйте токен
               </span>
             </div>
 
             {/* Chat ID */}
             <div>
-              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-                Telegram Chat ID (Группа или Канал смены):
+              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '500' }}>
+                ID чата смены
               </label>
               <input
                 type="text"
                 value={formData.telegram_chat_id}
                 onChange={(e) => setFormData({ ...formData, telegram_chat_id: e.target.value })}
                 placeholder="-1001234567890 или @restaurant_staff_chat"
-                style={{
-                  width: '100%',
-                  backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '12px',
-                  padding: '12px 16px',
-                  color: '#fff',
-                  fontSize: '13px',
-                  fontFamily: 'monospace',
-                  outline: 'none'
-                }}
+                className="ad-input" style={{ fontFamily: 'monospace' }}
               />
-              <span style={{ display: 'block', fontSize: '11px', color: 'var(--text-dim)', marginTop: '4px' }}>
-                Добавьте созданного бота в группу смены администратором и укажите Chat ID
+              <span style={{ display: 'block', fontSize: '12px', color: 'var(--text-dim)', marginTop: '4px' }}>
+                Добавьте бота в группу смены администратором
               </span>
             </div>
           </div>
 
           {/* Test Telegram Dispatch Button */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', paddingTop: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', paddingTop: '6px' }}>
             <button
               type="button"
               disabled={isTestingTelegram || !botReady}
               onClick={handleTestTelegram}
-              style={{
-                backgroundColor: 'rgba(56, 189, 248, 0.14)',
-                border: '1px solid rgba(56, 189, 248, 0.4)',
-                borderRadius: '12px',
-                padding: '10px 18px',
-                color: '#38bdf8',
-                fontWeight: '600',
-                fontSize: '13px',
-                cursor: isTestingTelegram ? 'not-allowed' : 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                transition: 'all 0.2s ease'
-              }}
+              className="ad-btn outline small"
             >
               <Send size={15} />
-              <span>{isTestingTelegram ? 'Отправка тестового пуша...' : '⚡ Проверить доставку в Telegram'}</span>
+              <span>{isTestingTelegram ? 'Отправляю…' : 'Отправить пробное сообщение'}</span>
             </button>
 
             {hasBotToken && (
               <button
                 type="button"
                 onClick={handleRemoveTelegram}
-                style={{
-                  background: 'transparent',
-                  border: '1px solid rgba(239, 68, 68, 0.4)',
-                  borderRadius: '12px',
-                  padding: '10px 18px',
-                  color: '#f87171',
-                  fontWeight: '600',
-                  fontSize: '13px',
-                  cursor: 'pointer'
-                }}
+                className="ad-btn danger small"
               >
                 Удалить токен
               </button>
@@ -905,7 +532,7 @@ export const RestaurantSettings = ({
                   alignItems: 'center',
                   gap: '8px',
                   fontSize: '13px',
-                  color: telegramTestFeedback.type === 'success' ? '#10b981' : '#ef4444'
+                  color: telegramTestFeedback.type === 'success' ? 'var(--good)' : 'var(--bad)'
                 }}
               >
                 {telegramTestFeedback.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
@@ -914,21 +541,7 @@ export const RestaurantSettings = ({
             )}
           </div>
         </div>
-      </GlassCard>
-
-      {/* Bottom Save bar */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
-        <GoldButton
-          variant="primary"
-          size="lg"
-          icon={Save}
-          disabled={isSaving}
-          onClick={handleSave}
-          style={{ minWidth: '220px', justifyContent: 'center' }}
-        >
-          {isSaving ? 'Сохранение...' : 'Сохранить изменения'}
-        </GoldButton>
-      </div>
+      </Card>
     </div>
   );
 };
