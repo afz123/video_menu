@@ -19,12 +19,13 @@ from app.models.category import Category
 from app.models.dish import Dish
 from app.models.operations import (
     BackofficeSettings, BonusEntry, CashShift, DeliveryOrder, Ingredient, LoyaltyGuest, OrderPayment, PaymentMethod,
+    PlannedPayment,
     SalesOrder, StaffMember, StockBalance, StockDocument, UsageCounter, WorkShift,
 )
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
-from app.services.operations import analytics, delivery, stock, suppliers, team
+from app.services.operations import analytics, delivery, planning, stock, suppliers, team
 from app.services.operations.common import (
     ZERO, business_date, human, iso, local_hour, money, period_bounds, restaurant_now,
 )
@@ -65,7 +66,8 @@ BOOKING_SOURCE = {"KIOSK_STREET": "Уличный киоск", "MOBILE_QR": "М�
 # Подсказки аналитики показываются у модуля, где проблему исправляют
 INSIGHT_MODULE = {"Продажи": ModuleAccess.POS, "Касса": ModuleAccess.POS, "Контроль": ModuleAccess.POS,
                   "Склад": ModuleAccess.INVENTORY, "Закупки": ModuleAccess.INVENTORY, "Техкарты": ModuleAccess.INVENTORY,
-                  "Себестоимость": ModuleAccess.INVENTORY, "Финансы": ModuleAccess.FINANCE, "Кухня": ModuleAccess.KDS}
+                  "Себестоимость": ModuleAccess.INVENTORY, "Финансы": ModuleAccess.FINANCE, "Кухня": ModuleAccess.KDS,
+                  "Персонал": ModuleAccess.STAFF}
 
 
 def average(values: Iterable[float]) -> Optional[float]:
@@ -570,7 +572,8 @@ async def _inventory(s: Scope) -> Report:
     return r
 
 
-KIND_TITLES = {"opex": "Расходы", "payroll": "Зарплата", "tax": "Налоги", "other_income": "Прочие доходы", "cash_diff": "Касса"}
+KIND_TITLES = {"opex": "Расходы", "payroll": "Зарплата", "tax": "Налоги", "other_income": "Прочие доходы", "cash_diff": "Касса", "bank_fee": "Банк"}
+FORECAST_DAYS = 30
 
 
 async def _finance(s: Scope) -> Report:
@@ -587,6 +590,8 @@ async def _finance(s: Scope) -> Report:
     r.metric("Рентабельность", pnl["net_margin_percent"], "percent", before["net_margin_percent"], "up")
     r.metric("Выручка", pnl["revenue"], "money", before["revenue"], "up")
     r.metric("Расходы", spent(pnl), "money", spent(before), "down")
+    r.metric("Прайм-кост: сырьё и зарплата", pnl["prime_cost_percent"], "percent", before["prime_cost_percent"], "down")
+    r.metric("Точка безубыточности", pnl["break_even"], "money")
     r.metric("Денег на счетах", sum((a["balance"] for a in accounts), ZERO), "money")
     r.metric("Долг поставщикам", sum((x["debt"] for x in debts if x["debt"] > 0), ZERO), "money")
     if pnl["revenue"] and pnl["net_profit"] < 0:
@@ -594,6 +599,17 @@ async def _finance(s: Scope) -> Report:
     minus = [a["name"] for a in accounts if a["balance"] < 0]
     if minus:
         r.alert("warning", f"Отрицательный остаток: {listing(minus)}", "Проверьте начальный остаток и пропущенные поступления")
+    ahead = await planning.forecast(s.db, s.rid, s.cfg, FORECAST_DAYS)
+    gap = ahead["gap_likely"]
+    if gap and ahead["start"] > 0:       # ноль на счетах — остатки ещё не внесли, прогнозировать не из чего
+        r.alert("critical", f"Денег может не хватить {date.fromisoformat(gap['date']):%d.%m}: до {human(gap['amount'])} {s.restaurant.currency}",
+                "Откройте «Финансы», «Календарь платежей»: перенесите платёж или договоритесь об отсрочке", items=["cash_gap"])
+    late = [e for d in ahead["days"] for e in d["events"] if e["kind"] == "planned" and e["overdue"]]
+    if late:
+        r.alert("warning", f"Просрочены платежи: {listing([e['title'] for e in late])}", "Оплатите или перенесите срок в календаре платежей",
+                items=[f"{e['id']}:{e['due']}" for e in late])
+    r.step("В календаре есть будущие платежи: аренда, налоги, зарплата", await s.scalar(
+        select(func.count(PlannedPayment.id)).where(PlannedPayment.restaurant_id == s.rid)))
     r.step("Записаны расходы: аренда, зарплата, коммунальные", spent(pnl) or spent(before))
     r.table("Прибыль и убытки", [("Статья", "text"), ("Сумма", "money")],
             [["Выручка без чаевых", pnl["revenue"]], ["Себестоимость блюд", -pnl["cogs"]], ["Потери сырья", -pnl["losses"]],
@@ -774,7 +790,7 @@ async def overview(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSett
         for i in insights:
             if INSIGHT_MODULE.get(i["area"]) == module and i["severity"] in ("critical", "warning"):
                 # Выручка и фудкост за неполный день ни о чём не говорят: это в отчёт, а не в срочные
-                report.alert(i["severity"], i["title"], i["action"], live=i["area"] not in ("Продажи", "Себестоимость"), items=i["items"])
+                report.alert(i["severity"], i["title"], i["action"], live=i["area"] not in ("Продажи", "Себестоимость", "Персонал"), items=i["items"])
         report.alerts.sort(key=lambda a: SEVERITY_RANK[a["severity"]])
         urgent = any(a["severity"] != "info" for a in report.alerts)
         status = "attention" if urgent else "setup" if any(not x["done"] for x in report.setup) else "ok"

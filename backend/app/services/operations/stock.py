@@ -13,7 +13,7 @@ from app.models.operations import (
     DishProduction, Ingredient, PurchaseOrder, RecipeLine, SalesOrder, SalesOrderItem, StockBalance, StockDocument,
     StockDocumentLine, StockMovement, SupplierPrice, Warehouse,
 )
-from app.services.operations.common import ZERO, get_settings, lock_operations, money, qty
+from app.services.operations.common import ZERO, business_date, get_settings, lock_operations, money, noon, qty
 
 DOC_TYPES = {
     "RECEIPT": "Приходная накладная",
@@ -77,6 +77,29 @@ async def default_warehouse(db: AsyncSession, restaurant_id: int) -> Warehouse:
         select(Warehouse).where(Warehouse.restaurant_id == restaurant_id, Warehouse.is_active.is_(True))
         .order_by(Warehouse.is_default.desc(), Warehouse.id)
     )).scalars().first()
+
+
+class SaleWarehouses:
+    """С какого склада списывать продажу: у бара и кухни могут быть свои. Цех без склада берёт с основного."""
+
+    def __init__(self, default_id: int, by_station: dict[str, int]):
+        self.default_id, self.by_station = default_id, by_station
+
+    @classmethod
+    async def load(cls, db: AsyncSession, restaurant_id: int) -> "SaleWarehouses":
+        default = await default_warehouse(db, restaurant_id)
+        cfg = await get_settings(db, restaurant_id)
+        active = set((await db.execute(select(Warehouse.id).where(
+            Warehouse.restaurant_id == restaurant_id, Warehouse.is_active.is_(True)))).scalars().all())
+        return cls(default.id, {s["code"]: s["warehouse_id"] for s in cfg.kitchen_stations or []
+                                if s.get("code") and s.get("warehouse_id") in active})
+
+    def of(self, station: Optional[str]) -> int:
+        return self.by_station.get(station, self.default_id)
+
+    @property
+    def ids(self) -> set[int]:
+        return {self.default_id, *self.by_station.values()}
 
 
 async def load_balances(db: AsyncSession, warehouse_id: int) -> dict[int, StockBalance]:
@@ -198,6 +221,20 @@ async def expiring(db: AsyncSession, restaurant_id: int, today: date, days: int)
     return sorted(out, key=lambda x: (x["expires_at"], x["name"]))
 
 
+async def check_backdate(db: AsyncSession, doc: StockDocument) -> None:
+    """После инвентаризации дату раньше неё ставить нельзя: товар уже учтён в пересчёте и попал бы на склад дважды."""
+    cfg = await get_settings(db, doc.restaurant_id)
+    counted = (await db.execute(
+        select(Ingredient.name).join(StockDocumentLine, StockDocumentLine.ingredient_id == Ingredient.id)
+        .join(StockDocument, StockDocument.id == StockDocumentLine.document_id)
+        .where(StockDocument.warehouse_id == doc.warehouse_id, StockDocument.doc_type == "INVENTORY",
+               StockDocument.status == "POSTED", StockDocument.posted_at >= noon(cfg, doc.doc_date),
+               StockDocumentLine.ingredient_id.in_([l.ingredient_id for l in doc.lines])).limit(1))).scalar()
+    if counted:
+        raise HTTPException(status_code=409, detail=f"«{counted}» после этой даты уже пересчитали при инвентаризации. "
+                                                    "Проведите документ сегодняшним днём")
+
+
 async def post_document(db: AsyncSession, doc: StockDocument) -> StockDocument:
     """Проводит черновик: меняет остатки, себестоимость и статус связанной заявки."""
     await lock_operations(db, doc.restaurant_id)
@@ -208,7 +245,13 @@ async def post_document(db: AsyncSession, doc: StockDocument) -> StockDocument:
         raise HTTPException(status_code=400, detail="В документе нет строк")
 
     ledger = Ledger(db, doc.restaurant_id)
-    ref = {"document_id": doc.id}
+    moment = datetime.utcnow()
+    if doc.doc_date is not None:
+        cfg = await get_settings(db, doc.restaurant_id)
+        if doc.doc_date < business_date(cfg, moment):
+            await check_backdate(db, doc)
+            moment = noon(cfg, doc.doc_date)
+    ref = {"document_id": doc.id, "moment": moment}
     total = ZERO
 
     if doc.doc_type == "RECEIPT":
@@ -248,7 +291,7 @@ async def post_document(db: AsyncSession, doc: StockDocument) -> StockDocument:
 
     doc.total = money(total)
     doc.status = "POSTED"
-    doc.posted_at = datetime.utcnow()
+    doc.posted_at = moment
     if doc.doc_type == "RECEIPT" and doc.purchase_order_id:
         await _apply_receipt_to_order(db, doc, sign=1)
     await db.flush()
@@ -300,20 +343,21 @@ async def _apply_receipt_to_order(db: AsyncSession, doc: StockDocument, sign: in
         order.status = "SENT"
 
 
-async def available_stock(db: AsyncSession, restaurant_id: int, book: RecipeBook) -> dict[int, Decimal]:
+async def available_stock(db: AsyncSession, restaurant_id: int, book: RecipeBook,
+                          places: SaleWarehouses) -> dict[tuple[int, int], Decimal]:
     """
-    Свободный остаток: склад минус то, что уже заказано в открытых счетах. Склад списывается только при оплате,
+    Свободный остаток по паре «склад, товар»: склад минус то, что уже заказано в открытых счетах. Склад списывается только при оплате,
     поэтому без вычета два стола могли бы заказать одну и ту же последнюю порцию.
     """
-    warehouse = await default_warehouse(db, restaurant_id)
-    free = defaultdict(lambda: ZERO, {i: b.quantity for i, b in (await load_balances(db, warehouse.id)).items()})
-    for dish_id, quantity, options in (await db.execute(
-            select(SalesOrderItem.dish_id, SalesOrderItem.quantity, SalesOrderItem.options)
+    rows = (await db.execute(select(StockBalance).where(StockBalance.warehouse_id.in_(places.ids)))).scalars().all()
+    free = defaultdict(lambda: ZERO, {(b.warehouse_id, b.ingredient_id): b.quantity for b in rows})
+    for dish_id, quantity, options, station in (await db.execute(
+            select(SalesOrderItem.dish_id, SalesOrderItem.quantity, SalesOrderItem.options, SalesOrderItem.station)
             .join(SalesOrder, SalesOrder.id == SalesOrderItem.order_id)
             .where(SalesOrder.restaurant_id == restaurant_id, SalesOrder.status == "OPEN",
                    SalesOrderItem.status != "CANCELLED", SalesOrderItem.dish_id.isnot(None)))).all():
         for ingredient_id, amount in book.dish_consumption(dish_id, quantity, options or []).items():
-            free[ingredient_id] -= amount
+            free[places.of(station), ingredient_id] -= amount
     return free
 
 
@@ -322,14 +366,16 @@ async def check_stock(db: AsyncSession, restaurant_id: int, cart: list[dict]) ->
     if not (await get_settings(db, restaurant_id)).auto_stop_list:
         return
     book = await RecipeBook.load(db, restaurant_id)
-    free, short = await available_stock(db, restaurant_id, book), []
+    places = await SaleWarehouses.load(db, restaurant_id)
+    free, short = await available_stock(db, restaurant_id, book, places), []
     for line in cart:
+        place = places.of(line["station"])
         portion = book.dish_consumption(line["dish_id"], 1, line["_options"])
-        left = min((int(free[i] / q) for i, q in portion.items() if q > 0), default=None)
+        left = min((int(free[place, i] / q) for i, q in portion.items() if q > 0), default=None)
         if left is not None and left < line["quantity"]:
             short.append(f"«{line['name']}», осталось порций: {max(0, left)}")
         for ingredient_id, amount in portion.items():
-            free[ingredient_id] -= amount * line["quantity"]
+            free[place, ingredient_id] -= amount * line["quantity"]
     if short:
         raise HTTPException(status_code=409, detail=f"Не хватает продуктов: {'; '.join(short)}. Измените количество.")
 
@@ -344,15 +390,17 @@ async def refresh_stop_list(db: AsyncSession, restaurant_id: int) -> None:
         return
     await db.flush()
     book = await RecipeBook.load(db, restaurant_id)
-    stock = await available_stock(db, restaurant_id, book)
+    places = await SaleWarehouses.load(db, restaurant_id)
+    stock = await available_stock(db, restaurant_id, book, places)
     production = {p.dish_id: p for p in (await db.execute(
         select(DishProduction).where(DishProduction.restaurant_id == restaurant_id))).scalars().all()}
     dishes = (await db.execute(
         select(Dish).where(Dish.restaurant_id == restaurant_id, Dish.id.in_(list(book.by_dish))))).scalars().all()
     for dish in dishes:
         need = book.dish_consumption(dish.id, 1)
-        enough = all(stock[i] >= q for i, q in need.items())
         state = production.get(dish.id)
+        place = places.of(state.station if state else None)
+        enough = all(stock[place, i] >= q for i, q in need.items())
         if not enough and dish.is_available:
             if state is None:
                 state = DishProduction(dish_id=dish.id, restaurant_id=restaurant_id)

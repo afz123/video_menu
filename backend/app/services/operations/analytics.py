@@ -19,13 +19,16 @@ from app.models.service_request import ServiceRequest
 from app.services.operations.common import ZERO, business_date, get_settings, iso, local_hour, money, period_bounds, qty
 from app.services.operations import team
 from app.services.operations.orders import localized
-from app.services.operations.stock import RecipeBook, current_costs, default_warehouse, load_balances, recipe_cost
+from app.services.operations.stock import RecipeBook, SaleWarehouses, current_costs, recipe_cost
 
 CONSUMPTION_WINDOW_DAYS = 14
 
 
 def percent(part: Decimal, whole: Decimal) -> Optional[float]:
     return round(float(part / whole * 100), 1) if whole else None
+
+
+PNL_KINDS = ("opex", "payroll", "tax", "other_income", "cash_diff", "bank_fee")
 
 
 def revenue_of(order) -> Decimal:
@@ -42,7 +45,8 @@ async def _closed_orders(db: AsyncSession, rid: int, start: datetime, end: datet
     return (await db.execute(
         select(SalesOrder.id, SalesOrder.closed_at, SalesOrder.opened_at, SalesOrder.total, SalesOrder.tip_amount,
                SalesOrder.guests_count, SalesOrder.waiter, SalesOrder.discount_amount, SalesOrder.service_amount,
-               SalesOrder.cost_total, SalesOrder.source)
+               SalesOrder.cost_total, SalesOrder.source, SalesOrder.delivery_fee, SalesOrder.bonus_amount,
+               SalesOrder.table_number, SalesOrder.guest_id)
         .where(SalesOrder.restaurant_id == rid, SalesOrder.status == "CLOSED",
                SalesOrder.closed_at >= start, SalesOrder.closed_at < end))).all()
 
@@ -225,8 +229,11 @@ async def purchase_plan(db: AsyncSession, rid: int, cfg: BackofficeSettings) -> 
     return sorted(out, key=lambda r: (r["days_left"] is None, r["days_left"] or 0))
 
 
-async def accrued_payroll(db: AsyncSession, rid: int, start: datetime, end: datetime) -> Optional[Decimal]:
-    """Сколько зарплаты сотрудники заработали за период. None — модуль «Персонал» выключен или сотрудников нет."""
+async def accrued_payroll(db: AsyncSession, rid: int, start: datetime, end: datetime) -> Optional[tuple[Decimal, Decimal]]:
+    """
+    Сколько зарплаты сотрудники заработали за период и какая её часть — процент с продаж.
+    None — модуль «Персонал» выключен или сотрудников нет.
+    """
     restaurant = await db.get(Restaurant, rid)
     if restaurant is None or not module_enabled(restaurant, ModuleAccess.STAFF):
         return None
@@ -235,9 +242,16 @@ async def accrued_payroll(db: AsyncSession, rid: int, start: datetime, end: date
     # Оклад за дни, которые ещё не наступили, не заработан
     last = min(business_date(cfg, end - timedelta(seconds=1)), business_date(cfg, datetime.utcnow()))
     if last < first:
-        return ZERO
+        return ZERO, ZERO
     rows = await team.payroll(db, rid, cfg, first, last)
-    return sum((r["accrued"] for r in rows), ZERO) if rows else None
+    return (sum((r["accrued"] for r in rows), ZERO), sum((r["percent"] for r in rows), ZERO)) if rows else None
+
+
+def break_even(revenue: Decimal, variable: Decimal, fixed: Decimal) -> Optional[Decimal]:
+    """Выручка, при которой прибыль равна нулю. None — считать не из чего или с каждой продажи теряете."""
+    if revenue <= 0 or fixed <= 0 or variable >= revenue:
+        return None
+    return money(fixed / (1 - variable / revenue))
 
 
 async def profit_and_loss(db: AsyncSession, rid: int, start: datetime, end: datetime) -> dict:
@@ -251,22 +265,38 @@ async def profit_and_loss(db: AsyncSession, rid: int, start: datetime, end: date
     cogs = -moves.get("SALE", ZERO)
     losses = -(moves.get("WRITEOFF", ZERO) + moves.get("WASTE", ZERO) + moves.get("INVENTORY", ZERO))
     labour = await accrued_payroll(db, rid, start, end)
+    service, delivery = sum((o.service_amount for o in orders), ZERO), sum((o.delivery_fee for o in orders), ZERO)
+    dishes = revenue - service - delivery
     paid_out = [] if labour is None else [FinanceTransaction.id.notin_(select(PayrollEntry.transaction_id).where(
         PayrollEntry.restaurant_id == rid, PayrollEntry.kind == "PAYMENT", PayrollEntry.transaction_id.isnot(None)))]
     rows = (await db.execute(
-        select(FinanceCategory.kind, FinanceCategory.name, func.sum(FinanceTransaction.amount))
+        select(FinanceCategory.kind, FinanceCategory.name, FinanceCategory.id, FinanceCategory.is_variable,
+               func.sum(FinanceTransaction.amount))
         .join(FinanceTransaction, FinanceTransaction.category_id == FinanceCategory.id)
         .where(FinanceTransaction.restaurant_id == rid, FinanceTransaction.occurred_at >= start,
-               FinanceTransaction.occurred_at < end,
-               FinanceCategory.kind.in_(["opex", "payroll", "tax", "other_income", "cash_diff"]), *paid_out)
-        .group_by(FinanceCategory.kind, FinanceCategory.name).order_by(FinanceCategory.kind, FinanceCategory.name))).all()
-    lines = [{"kind": k, "name": n, "amount": money(a)} for k, n, a in rows if money(a)]
-    if labour:
-        lines.insert(0, {"kind": "payroll", "name": "Зарплата, начислено", "amount": -money(labour)})
+               FinanceTransaction.occurred_at < end, FinanceCategory.kind.in_(PNL_KINDS), *paid_out)
+        .group_by(FinanceCategory.kind, FinanceCategory.name, FinanceCategory.id, FinanceCategory.is_variable)
+        .order_by(FinanceCategory.kind, FinanceCategory.name))).all()
+    lines = [{"kind": k, "name": n, "category_id": i, "is_variable": v or k == "bank_fee", "amount": money(a)}
+             for k, n, i, v, a in rows if money(a)]
+    accrued, from_sales = labour or (ZERO, ZERO)
+    if accrued:
+        lines.insert(0, {"kind": "payroll", "name": "Зарплата, начислено", "category_id": None, "is_variable": False,
+                         "amount": -money(accrued)})
     gross = revenue - cogs - losses
     net = gross + sum((line["amount"] for line in lines), ZERO)
+    payroll = -sum((line["amount"] for line in lines if line["kind"] == "payroll"), ZERO)
+    prime = cogs + losses + payroll
+    # Прочие доходы и расхождения кассы от продаж не зависят и в постоянные расходы не входят
+    costs = [line for line in lines if line["kind"] in ("opex", "payroll", "tax", "bank_fee")]
+    variable = cogs + losses + from_sales - sum((x["amount"] for x in costs if x["is_variable"]), ZERO)
+    fixed = -sum((x["amount"] for x in costs if not x["is_variable"]), ZERO) - from_sales
     return {"revenue": revenue, "cogs": cogs, "losses": losses, "gross_profit": gross, "lines": lines,
-            "net_profit": net, "food_cost_percent": percent(cogs, revenue), "net_margin_percent": percent(net, revenue)}
+            "revenue_parts": {"dishes": dishes, "service": service, "delivery": delivery},
+            "net_profit": net, "food_cost_percent": percent(cogs, dishes), "net_margin_percent": percent(net, revenue),
+            "payroll": payroll, "labour_percent": percent(payroll, revenue),
+            "prime_cost": prime, "prime_cost_percent": percent(prime, revenue),
+            "variable_costs": variable, "fixed_costs": fixed, "break_even": break_even(revenue, variable, fixed)}
 
 
 async def account_balances(db: AsyncSession, rid: int) -> list[dict]:
@@ -312,6 +342,16 @@ async def recipe_overview(db: AsyncSession, restaurant: Restaurant) -> list[dict
                     "missing_costs": [book.ingredients[i].name for i in need if not costs.get(i)],
                     "is_available": dish.is_available})
     return out
+
+
+def revenue_parts(orders: list, dishes: list[dict]) -> list[dict]:
+    """Почему сумма разделов меню не равна выручке: сбор, доставка, бонусы и округление по копейке."""
+    sold = sum((d["revenue"] for d in dishes), ZERO)
+    parts = [("Блюда со скидками", sold), ("Сервисный сбор", sum((o.service_amount for o in orders), ZERO)),
+             ("Доставка", sum((o.delivery_fee for o in orders), ZERO)),
+             ("Оплачено бонусами", -sum((o.bonus_amount for o in orders), ZERO))]
+    rest = sum((revenue_of(o) for o in orders), ZERO) - sum((v for _, v in parts), ZERO)
+    return [{"name": n, "amount": v} for n, v in [*parts, ("Округление", rest)] if v]
 
 
 async def dashboard(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSettings,
@@ -381,6 +421,7 @@ async def dashboard(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
                              for w, v in by_waiter.items()), key=lambda r: -r["revenue"]),
         "by_category": sorted(({"category": c, "revenue": v[0], "quantity": v[1]} for c, v in categories.items()),
                               key=lambda r: -r["revenue"]),
+        "revenue_parts": revenue_parts(orders, dishes),
         "payments": [{"method": m, "amount": money(a)} for m, a in methods],
         "dishes": dishes, "kitchen": await _kitchen(db, rid, start, end),
         "cancellations": {"count": len(cancelled), "amount": cancelled_sum,
@@ -424,6 +465,13 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
         add("critical", "Себестоимость", f"Фудкост {pnl['food_cost_percent']}% при цели {target.normalize():f}%",
             "Проверьте блюда с высоким фудкостом, граммовки и последние закупочные цены",
             pnl["cogs"] - money(pnl["revenue"] * target / 100))
+    labour_target = Decimal(cfg.target_labour_percent)
+    # Зарплату, записанную одной суммой раз в месяц, с неделей выручки сравнивать нельзя
+    accrued = any(x["kind"] == "payroll" and x["category_id"] is None for x in pnl["lines"])
+    if report["period"]["days"] >= (7 if accrued else 28) and pnl["labour_percent"] and Decimal(str(pnl["labour_percent"])) > labour_target:
+        add("warning", "Персонал", f"Зарплата — {pnl['labour_percent']}% выручки при цели {labour_target.normalize():f}%",
+            "Сверьте график с часами, когда приходят гости: они видны в разделе «Зал и гости»",
+            pnl["payroll"] - money(pnl["revenue"] * labour_target / 100))
     costly = [d for d in report["dishes"] if d["food_cost_percent"] is not None
               and Decimal(str(d["food_cost_percent"])) > target]
     if costly:
@@ -447,11 +495,11 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
         add("warning", "Контроль", "Есть продажи позиций, которых нет в меню",
             "Заведите их блюдами, чтобы цену проверял сервер", unverified["revenue"])
 
-    warehouse = await default_warehouse(db, rid)
-    balances = await load_balances(db, warehouse.id)
+    balances = (await db.execute(select(StockBalance.ingredient_id, func.min(StockBalance.quantity)).where(
+        StockBalance.warehouse_id.in_((await SaleWarehouses.load(db, rid)).ids)).group_by(StockBalance.ingredient_id))).all()
     ingredients = {i.id: i for i in (await db.execute(select(Ingredient).where(
         Ingredient.restaurant_id == rid, Ingredient.is_active.is_(True)))).scalars().all()}
-    negative = [{"name": ingredients[i].name} for i, b in balances.items() if i in ingredients and b.quantity < 0]
+    negative = [{"name": ingredients[i].name} for i, least in balances if i in ingredients and least < 0]
     if negative:
         add("critical", "Склад", f"Отрицательный остаток: {names(negative)}",
             "Проведите недостающие накладные или инвентаризацию: себестоимость сейчас неточная", items=negative)

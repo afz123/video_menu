@@ -33,12 +33,13 @@ class BackofficeSettings(Base):
     day_start_hour = Column(Integer, nullable=False, default=0)          # начало учётного дня
     auto_stop_list = Column(Boolean, nullable=False, default=False)      # стоп-лист по остаткам
     target_food_cost_percent = Column(Numeric(5, 2), nullable=False, default=30)
+    target_labour_percent = Column(Numeric(5, 2), nullable=False, default=30)      # зарплата к выручке
     price_growth_alert_percent = Column(Numeric(5, 2), nullable=False, default=10)
     cancel_alert_percent = Column(Numeric(5, 2), nullable=False, default=3)
     default_cook_minutes = Column(Integer, nullable=False, default=20)
     purchase_cover_days = Column(Integer, nullable=False, default=7)     # на сколько дней закупаем
     expiry_alert_days = Column(Integer, nullable=False, default=3)       # за сколько дней предупреждать о сроке годности
-    kitchen_stations = Column(JSON, nullable=False, default=list)        # [{"code": "HOT", "name": "Горячий цех"}]
+    kitchen_stations = Column(JSON, nullable=False, default=list)        # [{"code": "HOT", "name": "Горячий цех", "warehouse_id": 3}]; без склада — основной
 
 
 # ---------------------------------------------------------------- Закупки
@@ -218,6 +219,7 @@ class StockDocument(Base):
     created_by = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     posted_at = Column(DateTime, nullable=True, index=True)
+    doc_date = Column(Date, nullable=True)                         # когда привезли или списали, если провели позже
 
     supplier = relationship("Supplier", lazy="joined")
     lines = relationship("StockDocumentLine", cascade="all, delete-orphan", lazy="selectin",
@@ -381,6 +383,7 @@ class PaymentMethod(Base):
     is_cash = Column(Boolean, nullable=False, default=False)
     account_id = Column(Integer, ForeignKey("finance_accounts.id"), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    fee_percent = Column(Numeric(5, 2), nullable=False, default=0)  # комиссия банка, списывается с каждой оплаты
 
 
 class OrderPayment(Base):
@@ -412,7 +415,7 @@ class FinanceAccount(Base):
 class FinanceCategory(Base):
     """
     Статья. kind определяет место в отчётах:
-    revenue, tips, supplier, transfer, cash_diff — системные;
+    revenue, tips, supplier, transfer, cash_diff, bank_fee — системные;
     opex, payroll, tax, other_income — попадают в P&L; capex, owner — только в движение денег.
     """
     __tablename__ = "finance_categories"
@@ -423,6 +426,39 @@ class FinanceCategory(Base):
     kind = Column(String(16), nullable=False)
     is_system = Column(Boolean, nullable=False, default=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    is_variable = Column(Boolean, nullable=False, default=False)   # растёт вместе с продажами: нужно для точки безубыточности
+
+
+class FinanceBudget(Base):
+    """План на месяц. line: revenue, cogs, losses, payroll или cat:<id статьи>. Суммы без знака."""
+    __tablename__ = "finance_budgets"
+    __table_args__ = (UniqueConstraint("restaurant_id", "month", "line", name="uq_finance_budget_line"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    month = Column(Date, nullable=False)                           # первое число
+    line = Column(String(24), nullable=False)
+    amount = Column(MONEY, nullable=False)
+
+
+class PlannedPayment(Base):
+    """Будущий платёж или поступление. Направление задаёт is_income. Повторяющийся после оплаты сдвигается на следующий срок."""
+    __tablename__ = "planned_payments"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    category_id = Column(Integer, ForeignKey("finance_categories.id"), nullable=False)
+    title = Column(String(160), nullable=False)
+    amount = Column(MONEY, nullable=False)
+    is_income = Column(Boolean, nullable=False, default=False)
+    due_date = Column(Date, nullable=False, index=True)
+    repeat = Column(String(8), nullable=False, default="NONE")     # NONE, WEEK, MONTH
+    day_of_month = Column(Integer, nullable=True)                  # чтобы 31-е после февраля снова стало 31-м
+    status = Column(String(12), nullable=False, default="OPEN", index=True)   # OPEN, DONE, CANCELLED
+    created_by = Column(String(64), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    category = relationship("FinanceCategory", lazy="joined")
 
 
 class FinanceTransaction(Base):

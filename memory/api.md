@@ -2,7 +2,7 @@
 
 Файл собирает `scripts/memory_sync.py`. Руками не править.
 
-Всего адресов: 165. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
+Всего адресов: 176. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
 
 ## Authentication
 
@@ -26,6 +26,8 @@
 | Метод | Адрес | Что делает | Модуль | Право |
 |---|---|---|---|---|
 | GET | `/api/v1/backoffice/{slug}/analytics/dashboard` | `get_dashboard` | analytics | view_analytics |
+| GET | `/api/v1/backoffice/{slug}/analytics/deep` | `get_deep_report` | analytics | view_analytics |
+| GET | `/api/v1/backoffice/{slug}/analytics/export` | Все отчёты периода одним файлом Excel. Деньги и зарплату получает тот, кому они открыты и на экране. | analytics | view_analytics |
 | GET | `/api/v1/backoffice/{slug}/analytics/settings` | `get_settings` | analytics | view_analytics |
 | PUT | `/api/v1/backoffice/{slug}/analytics/settings` | `save_settings` | analytics | manage_settings |
 
@@ -50,13 +52,22 @@
 | Метод | Адрес | Что делает | Модуль | Право |
 |---|---|---|---|---|
 | GET | `/api/v1/backoffice/{slug}/finance/overview` | `overview` | finance | manage_finance |
-| GET | `/api/v1/backoffice/{slug}/finance/transactions` | `list_transactions` | finance | manage_finance |
+| GET | `/api/v1/backoffice/{slug}/finance/transactions` | Операции страницами. Итоги — по всему отбору, а не по странице. | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/transactions` | `create_transaction` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/transactions/{transaction_id}/reverse` | Исправляет ошибочную операцию встречной, той же датой: журнал не переписывается, а отчёт периода становится верным. | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/supplier-payments` | `pay_supplier` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/transfers` | `transfer` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/accounts` | `create_account` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/categories` | `create_category` | finance | manage_finance |
+| PUT | `/api/v1/backoffice/{slug}/finance/categories/{category_id}` | Вид статьи не меняется: прошлые операции переехали бы в другой раздел отчёта. | finance | manage_finance |
+| GET | `/api/v1/backoffice/{slug}/finance/budget` | `get_budget` | finance | manage_finance |
+| PUT | `/api/v1/backoffice/{slug}/finance/budget` | `save_budget` | finance | manage_finance |
+| GET | `/api/v1/backoffice/{slug}/finance/calendar` | `get_calendar` | finance | manage_finance |
+| POST | `/api/v1/backoffice/{slug}/finance/planned` | `create_planned` | finance | manage_finance |
+| GET | `/api/v1/backoffice/{slug}/finance/planned` | `list_planned` | finance | manage_finance |
+| PUT | `/api/v1/backoffice/{slug}/finance/planned/{planned_id}` | `update_planned` | finance | manage_finance |
+| POST | `/api/v1/backoffice/{slug}/finance/planned/{planned_id}/pay` | Проводит платёж и переносит повторяющийся на следующий срок. | finance | manage_finance |
+| DELETE | `/api/v1/backoffice/{slug}/finance/planned/{planned_id}` | `cancel_planned` | finance | manage_finance |
 | POST | `/api/v1/backoffice/{slug}/finance/payment-methods` | `create_method` | finance | manage_finance |
 | PUT | `/api/v1/backoffice/{slug}/finance/payment-methods/{method_id}` | `update_method` | finance | manage_finance |
 

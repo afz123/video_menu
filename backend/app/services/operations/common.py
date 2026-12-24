@@ -35,6 +35,7 @@ DEFAULT_CATEGORIES = [
     ("Оплата поставщикам", "supplier", True),
     ("Переводы между счетами", "transfer", True),
     ("Расхождения кассы", "cash_diff", True),
+    ("Комиссия банка", "bank_fee", True),
     ("Аренда", "opex", False),
     ("Коммунальные услуги", "opex", False),
     ("Маркетинг", "opex", False),
@@ -130,13 +131,19 @@ async def get_settings(db: AsyncSession, restaurant_id: int) -> BackofficeSettin
 
 
 async def system_category(db: AsyncSession, restaurant_id: int, kind: str) -> FinanceCategory:
-    return (await db.execute(
+    found = (await db.execute(
         select(FinanceCategory).where(
             FinanceCategory.restaurant_id == restaurant_id,
             FinanceCategory.kind == kind,
             FinanceCategory.is_system.is_(True),
         )
     )).scalars().first()
+    if found is None:   # статья появилась в новой версии, а ресторан завели раньше
+        name = next(n for n, k, system in DEFAULT_CATEGORIES if k == kind and system)
+        found = FinanceCategory(restaurant_id=restaurant_id, name=name, kind=kind, is_system=True)
+        db.add(found)
+        await db.flush()
+    return found
 
 
 async def owned(db: AsyncSession, model, obj_id: Optional[int], restaurant_id: int, title: str):
@@ -159,6 +166,12 @@ def business_date(cfg: BackofficeSettings, moment: datetime) -> date:
     """Учётный день: продажи до day_start_hour относятся к предыдущему дню."""
     local = moment.replace(tzinfo=timezone.utc).astimezone(zone(cfg))
     return (local - timedelta(hours=cfg.day_start_hour)).date()
+
+
+def noon(cfg: BackofficeSettings, day: date) -> datetime:
+    """Полдень учётного дня в UTC: операция задним числом не съедет на соседнюю дату."""
+    return datetime(day.year, day.month, day.day, max(12, cfg.day_start_hour), tzinfo=zone(cfg)) \
+        .astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def local_hour(cfg: BackofficeSettings, moment: datetime) -> int:

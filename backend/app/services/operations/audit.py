@@ -9,6 +9,7 @@ ACTIONS = {
     "discount": "Скидка", "cancel_item": "Отмена позиции", "cancel_order": "Отмена заказа", "refund": "Возврат",
     "waiter": "Смена официанта", "shift": "Кассовая смена", "cash_move": "Наличные", "price": "Меню и цены",
     "stop_list": "Стоп-лист", "finance": "Финансы", "staff": "Сотрудники", "settings": "Настройки", "bonus": "Бонусы",
+    "export": "Выгрузка отчётов",
 }
 
 
