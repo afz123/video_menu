@@ -2,12 +2,29 @@ import { api } from './api';
 
 const CACHE_PREFIX = 'luxury_menu_cache_';
 
+/** Удаляет сохранённые копии меню всех заведений из localStorage этого браузера. */
+export const clearMenuCache = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(CACHE_PREFIX))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch (_) {}
+};
+
+// Сохранение настроек ресторана: после успешного ответа старая копия меню больше не нужна
+const saveSettings = async (path, data) => {
+  const result = await api.put(path, data);
+  clearMenuCache();
+  return result;
+};
+
 export const menuService = {
   // Restaurants
   getRestaurants: () => api.get('/restaurants'),
   getRestaurant: (slug) => api.get(`/restaurants/${slug}`),
   createRestaurant: (data) => api.post('/restaurants', data),
-  updateRestaurant: (slug, data) => api.put(`/restaurants/${slug}`, data),
+  updateRestaurant: (slug, data) => saveSettings(`/restaurants/${slug}`, data),
   cloneMenu: (targetSlug, sourceSlug) => api.post(`/restaurants/${targetSlug}/clone-menu-from/${sourceSlug}`),
   
   getCachedMenu: (slug, includeUnavailable = false) => {
@@ -48,10 +65,10 @@ export const menuService = {
   },
 
   updateTheme: (slug, themeConfig) => 
-    api.put(`/restaurants/${slug}/theme`, themeConfig),
+    saveSettings(`/restaurants/${slug}/theme`, themeConfig),
 
   updateUIConfig: (slug, uiConfig) =>
-    api.put(`/restaurants/${slug}/ui-config`, uiConfig),
+    saveSettings(`/restaurants/${slug}/ui-config`, uiConfig),
 
   // Categories
   getCategories: (restaurantId) => 
