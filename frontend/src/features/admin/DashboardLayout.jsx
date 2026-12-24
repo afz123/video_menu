@@ -1162,6 +1162,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                               {req.cart_items.map((item, iIdx) => (
                                 <div key={iIdx} style={{ fontSize: '13px', color: '#fff', lineHeight: '1.4' }}>
                                   <b>{item.quantity}x</b> {item.name} ({item.price} {item.currency})
+                                  {item.price_verified === false && <span style={{ color: 'var(--accent-gold)', marginLeft: '6px', fontSize: '12px', fontWeight: 700 }}>Нет в меню, проверьте цену</span>}
                                   {item.course && item.course !== 'По готовности кухни' && (
                                     <span style={{ backgroundColor: 'rgba(212, 175, 55, 0.15)', color: 'var(--accent-gold)', padding: '1px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: '600', marginLeft: '6px' }}>
                                       {item.course}

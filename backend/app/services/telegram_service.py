@@ -179,6 +179,8 @@ class TelegramService:
 
                 mod_str = f"\n     └ <i>Параметры: {', '.join(mod_texts)}</i>" if mod_texts else ""
                 lines.append(f"  {idx}. <b>{safe_name}</b> x{qty} [<code>{safe_course}</code>] — {price * qty:.1f} {curr}{mod_str}")
+                if item.get("price_verified") is False:
+                    lines.append("     ⚠️ Нет в меню, проверьте цену")
 
             svc = subtotal * (service_charge_percent / 100.0)
             total = subtotal + svc + float(tip_amount or 0.0)

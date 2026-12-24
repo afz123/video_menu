@@ -102,9 +102,11 @@ async def test_licensing_modules_isolation(client: AsyncClient, admin_headers):
     fin_res = await client.post(f"/api/v1/restaurants/{slug}/service-requests", json=fin_order_payload)
     assert fin_res.status_code == 200
     fin_data = fin_res.json()
-    assert fin_data["subtotal_amount"] == 100.0
+    # Цена — из меню, а не 100 из запроса
+    menu_price = next(d["price"] for d in (await client.get("/api/v1/dishes?restaurant_id=1")).json() if d["id"] == 1)
+    assert fin_data["subtotal_amount"] == float(menu_price) != 100.0
     assert fin_data["service_charge_amount"] == 0.0
-    assert fin_data["total_amount"] == 100.0
+    assert fin_data["total_amount"] == float(menu_price)
 
     # 9. Restore all modules for the demo restaurant
     restore_res = await client.put(
