@@ -26,15 +26,14 @@ MANIFEST
 htmlcov/
 bundle/
 # Virtual Environments
-venv/
+venv
 .venv/
 env/
 .env/
 ENV/
-backend/venv/
 
 # Node / Frontend
-node_modules/
+node_modules
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -81,3 +80,4 @@ images.tar.gz
 
 # Claude Code: личные настройки
 .claude/settings.local.json
+.claude/worktrees/

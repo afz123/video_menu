@@ -2,6 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
+      "Bash(scripts/git_start.sh *)",
       "Bash(scripts/git_auto.sh *)",
       "Bash(scripts/check.sh)"
     ]

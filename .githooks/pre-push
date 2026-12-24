@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
-# Запрещает удалять и переписывать main, прогоняет проверки, если менялся не только текст.
+# Запрещает любой прямой push в main (только через PR), прогоняет проверки, если менялся не только текст.
 # Проверяется снимок отправляемого коммита: незакоммиченные правки в дереве не мешают.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 SHAS=()
 while read -r _ local_sha remote_ref remote_sha; do
-  if [[ "$local_sha" =~ ^0+$ ]]; then
-    [[ "$remote_ref" == refs/heads/main ]] && { echo "✗ pre-push: удаление main запрещено" >&2; exit 1; }
-    continue
+  if [[ "$remote_ref" == refs/heads/main ]]; then
+    echo "✗ pre-push: прямой push в main запрещён. Запусти scripts/git_auto.sh: он создаст ветку и PR" >&2; exit 1
   fi
+  [[ "$local_sha" =~ ^0+$ ]] && continue
   if [[ "$remote_sha" =~ ^0+$ ]]; then
     base=$(git merge-base "$local_sha" origin/main 2>/dev/null || git hash-object -t tree /dev/null)
   else
     base="$remote_sha"
-    if [[ "$remote_ref" == refs/heads/main ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
-      echo "✗ pre-push: переписывание истории main запрещено" >&2; exit 1
-    fi
   fi
   files=$(git diff --name-only "$base" "$local_sha") || files="?"
   grep -qvE '\.md$|^$' <<<"$files" && SHAS+=("$local_sha")
