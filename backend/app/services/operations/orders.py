@@ -1,8 +1,9 @@
 """Счета столов, кассовые смены, оплата и возврат. Все суммы считает сервер."""
+import re
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -57,27 +58,56 @@ def option_names(raw: Any) -> list[str]:
     return out
 
 
-def menu_price(dish: Dish, options: Iterable[str]) -> Decimal:
-    chosen = set(options)
-    extra = ZERO
-    for group in dish.modifiers or []:
-        for opt in (group.get("options") or []) if isinstance(group, dict) else []:
-            if isinstance(opt, dict) and opt.get("name") in chosen:
-                extra += Decimal(str(opt.get("price") or 0))
-    return money(Decimal(str(dish.price)) + extra)
+def cart_ref(item: dict) -> tuple[Optional[int], bool]:
+    """Блюдо из корзины: «15» — само блюдо, «pairing_15_1766600000» — рекомендация к нему."""
+    match = re.fullmatch(r"([0-9]{1,9})|pairing_([0-9]{1,9})_[0-9]+", str(item.get("dish_id") or item.get("id") or ""))
+    return (int(match.group(1) or match.group(2)), bool(match.group(2))) if match else (None, False)
+
+
+def menu_options(dish: Dish, raw: Any) -> tuple[list[dict], list[str]]:
+    """
+    Выбранные опции с группой и ценой из меню и отдельно названия, которых в меню нет.
+    Если клиент указал группу, ищем только в ней: «Двойной» может быть и у соуса, и у сыра.
+    """
+    groups = [g for g in dish.modifiers or [] if isinstance(g, dict)]
+    known, unknown = [], []
+    for opt in raw or []:
+        for name in option_names([opt]):
+            asked = (opt.get("group") or opt.get("modifierName")) if isinstance(opt, dict) else None
+            scope = [g for g in groups if asked and g.get("name") == asked] or groups
+            found = [{"group": g.get("name"), "name": o["name"], "price": float(o.get("price") or 0)}
+                     for g in scope for o in g.get("options") or [] if isinstance(o, dict) and o.get("name") == name]
+            known += [f for f in found if f not in known]
+            if not found:
+                unknown.append(name)
+    return known, unknown
+
+
+def pairing_line(dish: Dish, locale: Optional[str]) -> Optional[dict]:
+    """Рекомендация к блюду: цена из поля или из текста «Бокал Malbec (120 TJS)», как её видит гость."""
+    pairing = next(iter(dish.pairings or []), None)
+    if not isinstance(pairing, dict):
+        return None
+    text = str(pairing.get("text") or "")
+    in_text = re.search(r"\((\d+(?:[.,]\d+)?)\s*[A-Za-zА-Яа-я]*\)", text)
+    try:
+        price = money(pairing.get("price") or (in_text.group(1).replace(",", ".") if in_text else 0))
+    except ArithmeticError:
+        return None
+    if not price.is_finite() or price <= 0:
+        return None
+    title = re.sub(r"^(Идеально сочетается с:\s*|Рекомендация:\s*)", "", str(pairing.get("name") or text), flags=re.I)
+    return {"name": title, "_price": price, "_options": [],
+            "chosen_options": [{"group": "Рекомендация к", "name": localized(dish.name_translations, locale), "price": 0}]}
 
 
 async def price_cart(db: AsyncSession, restaurant: Restaurant, cart: list[dict]) -> list[dict]:
     """
-    Приводит корзину к ценам меню и дополняет её данными для кухни. Позиции не из меню (винная пара,
-    введённая текстом) остаются с ценой клиента и пометкой price_verified=False: кассир увидит её в счёте.
+    Собирает корзину заново по меню: название, опции и цену даёт сервер, от клиента остаются количество, курс
+    и комментарий. Чего в меню нет, остаётся с ценой клиента и пометкой price_verified=False: её видит персонал.
     """
-    def dish_id_of(item: dict) -> Optional[int]:
-        raw = str(item.get("dish_id") or item.get("id") or "")
-        return int(raw) if raw.isdigit() else None
-
-    cfg = await get_settings(db, restaurant.id)
-    ids = {i for i in (dish_id_of(item) for item in cart) if i}
+    refs = [cart_ref(item) for item in cart]
+    ids = {dish_id for dish_id, _ in refs if dish_id}
     rows = (await db.execute(
         select(Dish, Category, DishProduction)
         .join(Category, Category.id == Dish.category_id)
@@ -86,36 +116,42 @@ async def price_cart(db: AsyncSession, restaurant: Restaurant, cart: list[dict])
     menu = {dish.id: (dish, category, production) for dish, category, production in rows}
 
     result = []
-    for item in cart:
+    for item, (dish_id, is_pairing) in zip(cart, refs):
         try:
             quantity = int(item.get("quantity") or 1)
             client_price = money(item.get("total_price") or item.get("price") or 0)
         except (TypeError, ValueError, ArithmeticError):
             raise HTTPException(status_code=400, detail="Некорректное количество или цена позиции")
-        if not 1 <= quantity <= MAX_LINE_QUANTITY or client_price < 0 or not client_price.is_finite():
+        if not 1 <= quantity <= MAX_LINE_QUANTITY or not client_price.is_finite() or client_price < 0:
             raise HTTPException(status_code=400, detail="Некорректное количество или цена позиции")
-        options = option_names(item.get("chosen_options"))
-        line = {**item, "quantity": quantity, "_options": options}
-        entry = menu.get(dish_id_of(item))
-        if entry:
+        names = option_names(item.get("chosen_options"))
+        line = {
+            "id": item.get("id") or item.get("dish_id"), "dish_id": None, "quantity": quantity,
+            "name": str(item.get("name") or "Позиция не из меню"), "price_verified": False,
+            "currency": restaurant.currency or "TJS", "course": item.get("course") or None,
+            "comment": str(item.get("comment") or ""), "station": None,
+            "chosen_options": [{"name": n, "price": 0} for n in names], "_options": names, "_price": client_price,
+            "_category_id": None, "_category": None, "_cook_minutes": None,
+        }
+        entry = menu.get(dish_id)
+        if entry and is_pairing:
+            pairing = pairing_line(entry[0], restaurant.default_locale)
+            if pairing:
+                line.update(pairing, price_verified=True)
+        elif entry:
             dish, category, production = entry
-            price = menu_price(dish, options)
+            known, unknown = menu_options(dish, item.get("chosen_options"))
             line.update({
-                "dish_id": dish.id, "price": float(price), "price_verified": True,
-                "name": item.get("name") or localized(dish.name_translations, restaurant.default_locale),
+                "dish_id": dish.id, "price_verified": not unknown,
+                "name": localized(dish.name_translations, restaurant.default_locale),
                 "station": production.station if production else None,
-                "_price": price, "_category_id": category.id,
-                "_category": localized(category.name_translations, restaurant.default_locale),
-                "_cook_minutes": (production.cook_minutes if production else None) or cfg.default_cook_minutes,
+                "chosen_options": known + [{"name": n, "price": 0} for n in unknown],
+                "_options": [o["name"] for o in known] + unknown,
+                "_price": money(Decimal(str(dish.price)) + sum((Decimal(str(o["price"])) for o in known), ZERO)),
+                "_category_id": category.id, "_category": localized(category.name_translations, restaurant.default_locale),
+                "_cook_minutes": production.cook_minutes if production else None,
             })
-        else:
-            line.update({
-                "dish_id": None, "price": float(client_price), "price_verified": False,
-                "name": str(item.get("name") or "Позиция не из меню"), "station": None,
-                "_price": client_price, "_category_id": None, "_category": None,
-                "_cook_minutes": cfg.default_cook_minutes,
-            })
-        line.pop("total_price", None)
+        line["price"] = float(line["_price"])
         result.append(line)
     return result
 
@@ -168,12 +204,13 @@ async def add_ticket(db: AsyncSession, restaurant: Restaurant, request: ServiceR
         db.add(order)
     elif waiter and not order.waiter:
         order.waiter = waiter
+    cfg = await get_settings(db, restaurant.id)
     for index, line in enumerate(cart):
         order.items.append(SalesOrderItem(
             dish_id=line["dish_id"], category_id=line["_category_id"], category_name=line["_category"],
             name=line["name"][:256], quantity=line["quantity"], unit_price=line["_price"],
             price_verified=line["price_verified"], options=line["_options"], comment=line.get("comment") or None,
-            station=line["station"], cook_minutes=line["_cook_minutes"], status="PENDING",
+            station=line["station"], cook_minutes=line["_cook_minutes"] or cfg.default_cook_minutes, status="PENDING",
             service_request_id=request.id, line_index=index))
     order.tip_amount = money(order.tip_amount + Decimal(str(request.tip_amount or 0)))
     recalculate(order)

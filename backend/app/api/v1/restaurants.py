@@ -525,11 +525,7 @@ async def create_service_request(
 
     # Stop-list validation with row-level locking (P0: 1.2 Race Condition fix)
     if data.request_type in ("order", "repeat_order") and data.cart_items:
-        dish_ids = [
-            int(item.get("dish_id") or item.get("id"))
-            for item in data.cart_items
-            if (item.get("dish_id") or item.get("id")) and str(item.get("dish_id") or item.get("id")).isdigit()
-        ]
+        dish_ids = [dish_id for dish_id, is_pairing in map(order_service.cart_ref, data.cart_items) if dish_id and not is_pairing]
         if dish_ids:
             query = select(Dish).where(
                 Dish.restaurant_id == restaurant.id,
@@ -553,17 +549,10 @@ async def create_service_request(
                     detail=f"Позиция только что встала на стоп: {', '.join(stopped_names)}. Пожалуйста, обновите выбор."
                 )
 
-    # С модулем кассы цены берутся из меню, а не из запроса гостя
-    priced_cart = await order_service.price_cart(db, restaurant, data.cart_items) if use_pos else None
-    cart_items = order_service.public_cart(priced_cart) if use_pos else (data.cart_items or [])
-
-    # Compute financial breakdown
-    subtotal = 0.0
-    if cart_items:
-        for it in cart_items:
-            qty = int(it.get("quantity", 1))
-            price = float(it.get("total_price") or it.get("price") or 0.0)
-            subtotal += price * qty
+    # Цены и названия берутся из меню, а не из запроса гостя, даже когда модуль кассы выключен
+    priced_cart = await order_service.price_cart(db, restaurant, data.cart_items or [])
+    cart_items = order_service.public_cart(priced_cart)
+    subtotal = float(sum(line["_price"] * line["quantity"] for line in priced_cart))
 
     # Проверка активности финансового модуля
     modules = restaurant.enabled_modules if restaurant.enabled_modules is not None else DEFAULT_MODULES

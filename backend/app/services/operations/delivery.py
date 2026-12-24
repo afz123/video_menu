@@ -34,7 +34,7 @@ async def price(db: AsyncSession, restaurant: Restaurant, items: list[dict]) -> 
         raise HTTPException(status_code=409, detail=f"Закончилось: {', '.join(stopped)}")
     return await orders.price_cart(db, restaurant, [
         {"dish_id": i["dish_id"], "id": i["dish_id"], "quantity": i["quantity"], "comment": i.get("comment") or "",
-         "chosen_options": [{"name": o} for o in i.get("options") or []]} for i in items])
+         "chosen_options": i.get("options") or []} for i in items])
 
 
 async def create(db: AsyncSession, restaurant: Restaurant, data: dict, source: str) -> DeliveryOrder:
@@ -81,7 +81,7 @@ async def confirm(db: AsyncSession, restaurant: Restaurant, row: DeliveryOrder, 
         raise HTTPException(status_code=409, detail="Заказ уже обработан")
     cart = await price(db, restaurant, [
         {"dish_id": line["dish_id"], "quantity": line["quantity"], "comment": line.get("comment"),
-         "options": orders.option_names(line.get("chosen_options"))} for line in row.cart])
+         "options": line.get("chosen_options")} for line in row.cart])
     for line, promised in zip(cart, row.cart):
         line["_price"], line["price"] = money(promised["price"]), promised["price"]
     label = f"{KIND_TITLES[row.kind]} {row.id}"

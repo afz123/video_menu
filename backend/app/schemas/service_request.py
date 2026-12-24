@@ -1,5 +1,5 @@
-from pydantic import BaseModel, field_serializer
-from typing import Optional, List, Any
+from pydantic import BaseModel, Field, field_serializer
+from typing import Optional, List, Any, Dict
 from datetime import datetime
 
 class ServiceRequestCreate(BaseModel):
@@ -8,11 +8,11 @@ class ServiceRequestCreate(BaseModel):
     guest_session_id: Optional[str] = None
     request_type: str # "call_waiter", "request_bill_cash", "request_bill_card", "order", "repeat_order"
     guest_comment: Optional[str] = None
-    cart_items: Optional[List[Any]] = []
+    cart_items: Optional[List[Dict[str, Any]]] = []
     nps_score: Optional[int] = None
     split_type: Optional[str] = None
-    tip_percent: Optional[float] = None
-    tip_amount: Optional[float] = None
+    tip_percent: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    tip_amount: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
 
 class ServiceRequestStatusUpdate(BaseModel):
     status: str # "COMPLETED", "CANCELLED", "PENDING", "ACKNOWLEDGED"
