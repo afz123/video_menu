@@ -60,7 +60,8 @@ export const RecipesPanel = ({ slug }) => {
           { title: 'Состояние', render: (d) => (!d.has_recipe ? <Tag tone="warning">Нет техкарты</Tag> : d.missing_costs.length ? <Tag tone="warning">Нет цены: {d.missing_costs.join(', ')}</Tag> : <Tag tone="good">Заполнена</Tag>) },
           { title: 'Цена', num: true, render: (d) => money(d.price) }, { title: 'Себестоимость', num: true, render: (d) => money(d.cost) },
           { title: 'Наценка', num: true, render: (d) => money(d.margin) },
-          { title: 'Фудкост', num: true, render: (d) => (d.food_cost_percent > target ? <Tag tone="critical">{formatPercent(d.food_cost_percent)}</Tag> : formatPercent(d.food_cost_percent)) }
+          { title: 'Фудкост', num: true, render: (d) => (d.food_cost_percent > target ? <Tag tone="critical">{formatPercent(d.food_cost_percent)}</Tag> : formatPercent(d.food_cost_percent)) },
+          { title: target ? `Цена при фудкосте ${formatPercent(target)}` : 'Цена при цели', num: true, render: (d) => money(d.target_price) }
         ]} />
       </Panel>
     </div>

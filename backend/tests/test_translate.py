@@ -1,5 +1,9 @@
 import pytest
 
+from app.core.security import MASTER_DEMO_TOKEN
+
+ADMIN = {"Authorization": f"Bearer {MASTER_DEMO_TOKEN}"}
+
 
 @pytest.mark.asyncio
 async def test_translate_same_language(client):
@@ -12,7 +16,7 @@ async def test_translate_same_language(client):
             "description": "Свежее мясо на углях"
         }
     }
-    response = await client.post("/api/v1/translate", json=payload)
+    response = await client.post("/api/v1/translate", json=payload, headers=ADMIN)
     assert response.status_code == 200
     data = response.json()
     assert "translations" in data
@@ -34,7 +38,7 @@ async def test_translate_russian_to_english_and_tajik(client):
             "serving": "На чугунной сковороде"
         }
     }
-    response = await client.post("/api/v1/translate", json=payload)
+    response = await client.post("/api/v1/translate", json=payload, headers=ADMIN)
     assert response.status_code == 200
     data = response.json()
     assert "translations" in data
@@ -67,7 +71,13 @@ async def test_translate_empty_fields(client):
             "serving": ""
         }
     }
-    response = await client.post("/api/v1/translate", json=payload)
+    response = await client.post("/api/v1/translate", json=payload, headers=ADMIN)
     assert response.status_code == 200
     data = response.json()
     assert data["translations"]["en"]["name"] == ""
+
+
+@pytest.mark.asyncio
+async def test_translate_requires_login(client):
+    response = await client.post("/api/v1/translate", json={"source_lang": "ru", "target_langs": ["en"], "fields": {"name": "Плов"}})
+    assert response.status_code == 401

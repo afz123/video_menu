@@ -390,7 +390,20 @@ async def seed_database():
                 "ALTER TABLE table_zones ADD COLUMN IF NOT EXISTS floor INTEGER DEFAULT 1;",
                 "ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS photo_url VARCHAR(512);",
                 "ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS features JSON DEFAULT '[]'::json;",
-                "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS permissions JSON DEFAULT '[\"view_menu\", \"toggle_stop_list\", \"resolve_requests\"]'::json;"
+                "ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS permissions JSON DEFAULT '[\"view_menu\", \"toggle_stop_list\", \"resolve_requests\"]'::json;",
+                "ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS responded_at TIMESTAMP;",
+                "ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS ready_at TIMESTAMP;",
+                "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS guest_id INTEGER;",
+                "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS bonus_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;",
+                "ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(14, 2) NOT NULL DEFAULT 0;",
+                "ALTER TABLE backoffice_settings ADD COLUMN IF NOT EXISTS expiry_alert_days INTEGER NOT NULL DEFAULT 3;",
+                "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS address VARCHAR(256);",
+                "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS bank_details TEXT;",
+                "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS contract_number VARCHAR(80);",
+                "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS contract_until DATE;",
+                "ALTER TABLE ingredients ADD COLUMN IF NOT EXISTS storage_place VARCHAR(64);",
+                "ALTER TABLE stock_document_lines ADD COLUMN IF NOT EXISTS expires_at DATE;",
+                "CREATE INDEX IF NOT EXISTS ix_sales_orders_guest_id ON sales_orders (guest_id);"
             ]
             for stmt in stmts:
                 try:
@@ -529,6 +542,18 @@ async def seed_database():
             try:
                 await conn.execute(text("ALTER TABLE restaurants ADD COLUMN enabled_modules JSON;"))
             except Exception: pass
+            for column in ("service_requests ADD COLUMN responded_at TIMESTAMP", "service_requests ADD COLUMN ready_at TIMESTAMP",
+                           "sales_orders ADD COLUMN guest_id INTEGER",
+                           "sales_orders ADD COLUMN bonus_amount NUMERIC(14, 2) NOT NULL DEFAULT 0",
+                           "sales_orders ADD COLUMN delivery_fee NUMERIC(14, 2) NOT NULL DEFAULT 0",
+                           "backoffice_settings ADD COLUMN expiry_alert_days INTEGER NOT NULL DEFAULT 3",
+                           "suppliers ADD COLUMN address VARCHAR(256)", "suppliers ADD COLUMN bank_details TEXT",
+                           "suppliers ADD COLUMN contract_number VARCHAR(80)", "suppliers ADD COLUMN contract_until DATE",
+                           "ingredients ADD COLUMN storage_place VARCHAR(64)",
+                           "stock_document_lines ADD COLUMN expires_at DATE"):
+                try:
+                    await conn.execute(text(f"ALTER TABLE {column};"))
+                except Exception: pass
 
     session = await get_session()
     async with session as db:

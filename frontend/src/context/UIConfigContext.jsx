@@ -16,7 +16,12 @@ export const DEFAULT_UI_CONFIG = {
     show_purchasing_tab: true,
     show_inventory_tab: true,
     show_recipes_tab: true,
-    show_finance_tab: true
+    show_finance_tab: true,
+    show_overview_tab: true,
+    show_telegram_reports: true,
+    show_team_tab: true,
+    show_guests_tab: true,
+    show_delivery_tab: true
   },
   header: {
     show_brand_name: true,
@@ -73,7 +78,8 @@ export const DEFAULT_UI_CONFIG = {
     show_live_status_tracker: true,
     show_split_bill: true,
     show_smart_item_split: true,
-    show_tip_tiers: true
+    show_tip_tiers: true,
+    show_delivery_btn: true
   },
   kiosk: {
     show_mini_qr: true,
@@ -94,7 +100,11 @@ export const DEFAULT_UI_CONFIG = {
     enable_kds_system: true,
     sound_alerts_enabled: true,
     notify_waiter_on_ready: true,
-    alert_critical_delay_minutes: 18
+    alert_critical_delay_minutes: 18,
+    show_recipe_btn: true,
+    show_stop_btn: true,
+    show_board_btn: true,
+    show_summary: true
   }
 };
 

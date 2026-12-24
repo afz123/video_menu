@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import pytest
 import asyncio
 from httpx import AsyncClient
@@ -7,6 +8,10 @@ from app.models.reservation import TableReservation
 from app.models.service_request import ServiceRequest
 from app.core.security import generate_table_signature
 
+# Бронь в прошлом сервер не принимает, поэтому даты считаются от сегодняшнего дня
+VISIT = (date.today() + timedelta(days=32)).isoformat()
+
+
 
 @pytest.mark.asyncio
 async def test_table_overbooking_race_condition_20_parallel(client: AsyncClient):
@@ -14,7 +19,7 @@ async def test_table_overbooking_race_condition_20_parallel(client: AsyncClient)
     STRESS-01: 20 одновременных транзакций бронирования последнего стола на 19:30.
     Ожидание: Строго 1 транзакция получает подтверждение, остальные 19 корректно обрабатываются.
     """
-    test_date = "2026-10-15"
+    test_date = VISIT
 
     # Pre-clean date
     s1 = await get_session()

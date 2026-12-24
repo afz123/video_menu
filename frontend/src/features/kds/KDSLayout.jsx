@@ -3,7 +3,10 @@ import { menuService } from '../../services/menuService';
 import { minutesSince } from '../backoffice/format';
 import { useUI } from '../../context/UIConfigContext';
 import { AdminLogin } from '../admin/AdminLogin';
+import { canOpen } from '../backoffice';
 import { kdsAccessMessage } from './access';
+import { DishSheet, KitchenBoard } from './KitchenPanels';
+import { cookingSummary, departmentTickets, dishId, hasNewTickets, isDone, ticketTitle } from './tickets';
 import { 
   Flame, Utensils, CheckCircle2, Clock, AlertTriangle, 
   Volume2, VolumeX, ArrowRight, RefreshCw, ChefHat, BellRing,
@@ -37,7 +40,24 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
   }, [kdsUI.sound_alerts_enabled, kdsUI.alert_critical_delay_minutes]);
 
   const audioContextRef = useRef(null);
-  const prevOrderCountRef = useRef(0);
+  const knownIdsRef = useRef(null); // номера тикетов прошлого опроса, null — опроса ещё не было
+  const [actionError, setActionError] = useState(null);
+  const [hasRecipes, setHasRecipes] = useState(false);
+  const [board, setBoard] = useState(null);
+  const [boardError, setBoardError] = useState(null);
+  const [showBoard, setShowBoard] = useState(false);
+  const [openDish, setOpenDish] = useState(null);
+
+  // Права сотрудника сохраняет вход. Сервер проверяет их ещё раз
+  const canStop = kdsUI.show_stop_btn !== false && (() => {
+    try {
+      return canOpen({ permission: 'toggle_stop_list' }, sessionStorage.getItem('admin_session_role'),
+        JSON.parse(sessionStorage.getItem('admin_session_permissions') || '[]'));
+    } catch (_) {
+      return false;
+    }
+  })();
+  const showRecipe = hasRecipes && kdsUI.show_recipe_btn !== false;
 
   // Play a soft high-end dining chime when a new ticket arrives
   const playAlertSound = () => {
@@ -79,6 +99,27 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
       osc2.stop(now + 0.8);
     } catch (_) {}
   };
+  // Опрос живёт дольше одного рендера: через ref он видит текущее положение выключателя звука
+  const soundRef = useRef(playAlertSound);
+  soundRef.current = playAlertSound;
+
+  // Safari разрешает звук только после касания: готовим его заранее, иначе первый заказ придёт молча
+  useEffect(() => {
+    const unlock = () => {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx && !audioContextRef.current) audioContextRef.current = new AudioCtx();
+      if (audioContextRef.current?.state === 'suspended') audioContextRef.current.resume();
+    };
+    window.addEventListener('pointerdown', unlock);
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  // Звонок по номерам тикетов: по количеству пропустили бы заказ, пришедший вместо отданного
+  const acceptOrders = (fresh) => {
+    if (hasNewTickets(knownIdsRef.current, fresh)) soundRef.current();
+    knownIdsRef.current = new Set([...(knownIdsRef.current || []), ...fresh.map((o) => o.id)]);
+    setOrders(fresh);
+  };
 
   const fetchOrders = async (isSilent = false) => {
     if (!isSilent) setIsLoading(true);
@@ -98,12 +139,8 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
             setAlertCriticalMinutes(kdsRes.kds_config.alert_critical_delay_minutes);
           }
 
-          const freshOrders = kdsRes.orders || [];
-          if (freshOrders.length > prevOrderCountRef.current && prevOrderCountRef.current > 0) {
-            playAlertSound();
-          }
-          prevOrderCountRef.current = freshOrders.length;
-          setOrders(freshOrders);
+          setHasRecipes(Boolean(kdsRes.has_recipes));
+          acceptOrders(kdsRes.orders || []);
           return;
         }
       } catch (kdsErr) {
@@ -122,11 +159,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
         (r) => (r.request_type === 'order' || r.request_type === 'repeat_order') && r.cart_items?.length > 0
       );
 
-      if (orderRequests.length > prevOrderCountRef.current && prevOrderCountRef.current > 0) {
-        playAlertSound();
-      }
-      prevOrderCountRef.current = orderRequests.length;
-      setOrders(orderRequests);
+      acceptOrders(orderRequests);
     } catch (err) {
       console.error('KDS polling error:', err);
     } finally {
@@ -143,97 +176,93 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
     return () => clearInterval(interval);
   }, [restaurantSlug, accessMessage]);
 
+  const needBoard = kdsUI.show_board_btn !== false || kdsUI.show_stop_btn !== false;
+  useEffect(() => {
+    if (accessMessage || !needBoard) return undefined;
+    fetchBoard();
+    const interval = setInterval(fetchBoard, 60000);
+    return () => clearInterval(interval);
+  }, [restaurantSlug, accessMessage, needBoard]);
+
   // Elapsed minutes since order creation
   const getElapsedMinutes = (createdAt) => {
     return minutesSince(createdAt);
   };
 
-  // Helper to determine department of an item
-  const getItemDepartment = (item) => {
-    if (item.station) return item.station; // цех из техкарты; дальше — догадка по названию
-    const name = (item.name || '').toLowerCase();
-    const course = (item.course || '').toLowerCase();
-
-    if (name.includes('вино') || name.includes('сок') || name.includes('чай') || name.includes('кофе') || name.includes('коктейль') || name.includes('вода') || name.includes('напиток')) {
-      return 'BAR';
+  // Статус блюда. Сервер не принял — возвращаем как было и говорим об этом
+  const setItemStatus = async (orderId, itemIndex, status) => {
+    const paint = (value) => setOrders((prev) => prev.map((ord) => (ord.id !== orderId ? ord : {
+      ...ord, cart_items: ord.cart_items.map((item, i) => (i === itemIndex ? { ...item, status: value } : item))
+    })));
+    const before = orders.find((o) => o.id === orderId)?.cart_items?.[itemIndex]?.status;
+    paint(status);
+    try {
+      await menuService.updateKDSItemStatus(restaurantSlug, orderId, itemIndex, status);
+      setActionError(null);
+      return true;
+    } catch (err) {
+      paint(before);
+      setActionError(`Отметка не сохранилась: ${err.message}`);
+      return false;
     }
-    if (course.includes('закуск') || name.includes('салат') || name.includes('тартар') || name.includes('карпаччо') || name.includes('брускет') || name.includes('холод')) {
-      return 'COLD';
-    }
-    return 'HOT'; // Default hot kitchen
   };
 
-  // Toggle item ready state
-  const handleToggleItemReady = async (orderId, itemIndex) => {
-    try {
-      const order = orders.find((o) => o.id === orderId);
-      if (!order || !order.cart_items) return;
-      const currentStatus = order.cart_items[itemIndex]?.status;
-      const newStatus = currentStatus === 'READY' ? 'COOKING' : 'READY';
+  const handleToggleItemReady = (orderId, itemIndex) => {
+    const current = orders.find((o) => o.id === orderId)?.cart_items?.[itemIndex];
+    if (current) setItemStatus(orderId, itemIndex, current.status === 'READY' ? 'COOKING' : 'READY');
+  };
 
-      // Optimistic UI update
-      setOrders((prev) =>
-        prev.map((ord) => {
-          if (ord.id !== orderId) return ord;
-          const updatedItems = [...ord.cart_items];
-          updatedItems[itemIndex] = {
-            ...updatedItems[itemIndex],
-            status: newStatus
-          };
-          return { ...ord, cart_items: updatedItems };
-        })
-      );
-
-      // Server update
-      await menuService.updateKDSItemStatus(restaurantSlug, orderId, itemIndex, newStatus);
-    } catch (err) {
-      console.error('Failed to update item status:', err);
+  // Цех отдаёт только свои блюда: соседний цех ещё может готовить
+  const handleCompleteDepartment = async (order) => {
+    for (const item of order.cart_items.filter((i) => !isDone(i))) {
+      if (!await setItemStatus(order.id, item.ticketIndex, 'READY')) return;
     }
   };
 
   // Complete entire ticket & alert waiters
   const handleCompleteOrder = async (orderId) => {
+    const completed = orders.find((o) => o.id === orderId);
+    if (!completed) return;
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
     try {
-      const completed = orders.find((o) => o.id === orderId);
-      if (completed) {
-        setCompletedOrders((prev) => [
-          { ...completed, completed_at: new Date().toISOString() },
-          ...prev.slice(0, 19)
-        ]);
-      }
-
-      // Optimistic remove
-      setOrders((prev) => prev.filter((o) => o.id !== orderId));
-      prevOrderCountRef.current = Math.max(0, prevOrderCountRef.current - 1);
-
-      // Call API
-      try {
-        await menuService.updateKDSOrderStatus(restaurantSlug, orderId, 'COMPLETED');
-      } catch (_) {
-        await menuService.updateServiceRequestStatus(restaurantSlug, orderId, 'COMPLETED');
-      }
+      await menuService.updateKDSOrderStatus(restaurantSlug, orderId, 'COMPLETED');
+      setCompletedOrders((prev) => [{ ...completed, completed_at: new Date().toISOString() }, ...prev.slice(0, 19)]);
+      setActionError(null);
     } catch (err) {
-      alert('Ошибка при завершении заказа: ' + err.message);
+      setOrders((prev) => [completed, ...prev.filter((o) => o.id !== orderId)]);
+      setActionError(`Заказ не отдан: ${err.message}`);
     }
   };
 
-  // Filter orders by active department
-  const filteredOrders = useMemo(() => {
-    if (activeDepartment === 'ALL') return orders;
-    return orders
-      .map((ord) => {
-        // Индекс в исходном тикете: после фильтра порядковый номер указывал бы на чужое блюдо
-        const matchingItems = (ord.cart_items || [])
-          .map((item, index) => ({ ...item, ticketIndex: index }))
-          .filter((item) => getItemDepartment(item) === activeDepartment);
-        return {
-          ...ord,
-          cart_items: matchingItems,
-          totalItemsInOrder: ord.cart_items?.length || 0
-        };
-      })
-      .filter((ord) => ord.cart_items.length > 0);
-  }, [orders, activeDepartment]);
+  // Отдали по ошибке: тикет возвращается в работу
+  const handleReturnOrder = async (order) => {
+    try {
+      await menuService.updateKDSOrderStatus(restaurantSlug, order.id, 'COOKING');
+      setCompletedOrders((prev) => prev.filter((o) => o.id !== order.id));
+      knownIdsRef.current?.add(order.id);
+      setActionError(null);
+      await fetchOrders(true);
+    } catch (err) {
+      setActionError(`Не удалось вернуть заказ: ${err.message}`);
+    }
+  };
+
+  const fetchBoard = async () => {
+    try {
+      setBoard(await menuService.getKitchenBoard(restaurantSlug));
+      setBoardError(null);
+    } catch (err) {
+      setBoardError(err.message);
+    }
+  };
+
+  const handleToggleStop = async (id) => {
+    await menuService.toggleStopList(id);
+    await fetchBoard();
+  };
+
+  const filteredOrders = useMemo(() => departmentTickets(orders, activeDepartment), [orders, activeDepartment]);
+  const summary = useMemo(() => cookingSummary(filteredOrders), [filteredOrders]);
 
   if (accessMessage) {
     return (
@@ -338,7 +367,9 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        padding: '12px 24px',
+        flexWrap: 'wrap',
+        gap: '10px',
+        padding: '12px 20px',
         backgroundColor: '#12141c',
         borderBottom: '2px solid #1f2330',
         zIndex: 10
@@ -361,23 +392,11 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <h1 style={{ fontSize: '18px', fontWeight: '900', margin: 0, letterSpacing: '0.04em' }}>
-                KITCHEN DISPLAY SYSTEM
+                Экран кухни
               </h1>
-              <span style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                border: '1px solid #10b981',
-                color: '#6ee7b7',
-                fontSize: '10px',
-                fontWeight: '800',
-                padding: '2px 6px',
-                borderRadius: '6px',
-                textTransform: 'uppercase'
-              }}>
-                LIVE KDS
-              </span>
             </div>
             <span style={{ fontSize: '12px', color: '#8c94a8' }}>
-              {restaurantName || 'Раздача шеф-повара'} • <strong style={{ color: '#fff' }}>{orders.length}</strong> активных столов
+              {restaurantName || 'Раздача шеф-повара'} • <strong style={{ color: '#fff' }}>{orders.length}</strong> заказов в работе
             </span>
           </div>
         </div>
@@ -424,7 +443,11 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
         </div>
 
         {/* Controls: Sound, Archive, Refresh */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          {kdsUI.show_board_btn !== false && (
+            <button type="button" className={`kds-btn ${board && (board.prepare.length || board.expiring.length || board.running_out.length) ? 'active' : ''}`}
+              onClick={() => { setShowBoard(true); fetchBoard(); }}>Сводка кухни</button>
+          )}
           {/* Sound alert toggle */}
           <button
             onClick={() => setIsSoundOn(!isSoundOn)}
@@ -487,9 +510,15 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
         </div>
       </header>
 
+      {actionError && <p className="kds-error" role="alert" style={{ margin: '10px 20px 0' }}>{actionError}</p>}
+      {kdsUI.show_summary !== false && summary.length > 0 && (
+        <div className="kds-summary" aria-label="Готовить сейчас">Готовить:{summary.map((x) => <span key={x.name}><b>{x.quantity}</b> × {x.name}</span>)}</div>
+      )}
+
       {/* 2. MAIN TICKET FEED */}
       <main style={{
         flex: 1,
+        minHeight: 0,
         padding: '20px',
         overflowX: 'auto',
         overflowY: 'hidden',
@@ -531,16 +560,17 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
         ) : (
           filteredOrders.map((order) => {
             const minutesElapsed = getElapsedMinutes(order.created_at);
-            // SLA Color grading: Green < 10m, Amber 10-18m, Pulsing Red > 18m
+            // Жёлтый — прошло больше 60% норматива, красный — норматив превышен
             const isLate = minutesElapsed >= alertCriticalMinutes;
-            const isWarning = minutesElapsed >= 10 && minutesElapsed < alertCriticalMinutes;
+            const isWarning = !isLate && minutesElapsed >= alertCriticalMinutes * 0.6;
 
             const borderColor = isLate ? '#ef4444' : isWarning ? '#f59e0b' : '#3b82f6';
             const badgeBg = isLate ? 'rgba(239, 68, 68, 0.25)' : isWarning ? 'rgba(245, 158, 11, 0.25)' : 'rgba(59, 130, 246, 0.25)';
             const badgeColor = isLate ? '#f87171' : isWarning ? '#fbbf24' : '#60a5fa';
 
             const items = order.cart_items || [];
-            const allItemsReady = items.length > 0 && items.every((i) => i.status === 'READY' || i.status === 'CANCELLED');
+            const allItemsReady = items.length > 0 && items.every(isDone);
+            const isDepartment = activeDepartment !== 'ALL';
 
             return (
               <div
@@ -548,7 +578,8 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                 style={{
                   width: '360px',
                   minWidth: '360px',
-                  maxHeight: 'calc(100vh - 110px)',
+                  maxHeight: '100%',
+                  opacity: isDepartment && allItemsReady ? 0.6 : 1,
                   backgroundColor: '#13151f',
                   border: `2px solid ${allItemsReady ? '#10b981' : borderColor}`,
                   borderRadius: '18px',
@@ -580,10 +611,10 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                       fontWeight: '800',
                       letterSpacing: '0.06em'
                     }}>
-                      {order.request_type === 'repeat_order' ? '🔁 ДОЗАКАЗ К СТОЛУ' : 'НОВЫЙ ЗАКАЗ'}
+                      {order.request_type === 'repeat_order' ? 'Дозаказ' : order.is_table === false ? 'На вынос' : 'Новый заказ'}
                     </span>
                     <h2 style={{ fontSize: '26px', fontWeight: '900', margin: '2px 0 0', color: '#fff' }}>
-                      СТОЛ № {order.table_number}
+                      {ticketTitle(order)}
                     </h2>
                   </div>
 
@@ -689,6 +720,13 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                           )}
                         </div>
 
+                        {dishId(item) && (showRecipe || canStop) && (
+                          <button type="button" className="kds-btn" aria-label={`Подробнее: ${item.name}`}
+                            onClick={(e) => { e.stopPropagation(); setOpenDish({ ...item, dishId: dishId(item) }); }}>
+                            {showRecipe ? 'Рецепт' : 'Стоп'}
+                          </button>
+                        )}
+
                         {/* Status Check Circle */}
                         <div style={{
                           width: '32px',
@@ -730,7 +768,8 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                   borderTop: '1px solid #262b3d'
                 }}>
                   <button
-                    onClick={() => handleCompleteOrder(order.id)}
+                    onClick={() => (isDepartment ? handleCompleteDepartment(order) : handleCompleteOrder(order.id))}
+                    disabled={isDepartment && allItemsReady}
                     style={{
                       width: '100%',
                       background: allItemsReady
@@ -754,7 +793,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                   >
                     <BellRing size={19} />
                     <span>
-                      {allItemsReady ? 'ГОТОВО К ОТДАЧЕ (ВЫЗОВ)' : 'ОТДАТЬ СТОЛ ЦЕЛИКОМ'}
+                      {isDepartment ? (allItemsReady ? 'Цех всё приготовил' : 'Цех приготовил') : allItemsReady ? 'Готово, позвать официанта' : 'Отдать заказ целиком'}
                     </span>
                   </button>
                 </div>
@@ -781,7 +820,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
           boxShadow: '-10px 0 30px rgba(0,0,0,0.8)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <h3 style={{ margin: 0, fontSize: '18px', color: '#fff' }}>История отданных столов</h3>
+            <h3 style={{ margin: 0, fontSize: '18px', color: '#fff' }}>Отданные заказы</h3>
             <button
               onClick={() => setShowArchive(false)}
               style={{
@@ -806,17 +845,24 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                 fontSize: '13px'
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '700' }}>
-                  <span>Стол №{ord.table_number}</span>
+                  <span>{ticketTitle(ord)}</span>
                   <span style={{ color: '#10b981' }}>Отдано ✓</span>
                 </div>
                 <div style={{ color: '#94a3b8', fontSize: '11px', marginTop: '4px' }}>
                   {ord.cart_items?.map((i) => `${i.name} (x${i.quantity || 1})`).join(', ')}
                 </div>
+                <button type="button" className="kds-btn" style={{ marginTop: '10px' }} onClick={() => handleReturnOrder(ord)}>Вернуть на кухню</button>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      {openDish && (
+        <DishSheet slug={restaurantSlug} item={openDish} showRecipe={showRecipe} canStop={canStop}
+          isStopped={Boolean(board?.stopped.some((d) => d.dish_id === openDish.dishId))} onToggleStop={handleToggleStop} onClose={() => setOpenDish(null)} />
+      )}
+      {showBoard && <KitchenBoard board={board} error={boardError} canStop={canStop} onToggleStop={handleToggleStop} onClose={() => setShowBoard(false)} />}
 
       {/* CSS Animation Keyframes */}
       <style>{`

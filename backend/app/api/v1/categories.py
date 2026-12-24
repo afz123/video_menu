@@ -4,7 +4,7 @@ from sqlalchemy import select
 from typing import List, Optional
 
 from app.core.database import get_db
-from app.core.security import get_current_admin, check_restaurant_access
+from app.core.security import get_current_admin, check_permission, check_restaurant_access
 from app.models.category import Category
 from app.schemas.category import CategoryCreate, CategoryUpdate, CategoryResponse, CategoryReorderItem
 
@@ -28,6 +28,7 @@ async def create_category(
     db: AsyncSession = Depends(get_db)
 ):
     check_restaurant_access(current_admin, data.restaurant_id)
+    check_permission(current_admin, "edit_dish")
 
     category = Category(**data.model_dump())
     db.add(category)
@@ -47,6 +48,7 @@ async def update_category(
         raise HTTPException(status_code=404, detail="Категория не найдена")
 
     check_restaurant_access(current_admin, category.restaurant_id)
+    check_permission(current_admin, "edit_dish")
 
     update_data = data.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -67,6 +69,7 @@ async def delete_category(
         raise HTTPException(status_code=404, detail="Категория не найдена")
 
     check_restaurant_access(current_admin, category.restaurant_id)
+    check_permission(current_admin, "edit_dish")
 
     await db.delete(category)
     await db.commit()
@@ -82,6 +85,7 @@ async def reorder_categories(
         cat = await db.get(Category, item.id)
         if cat:
             check_restaurant_access(current_admin, cat.restaurant_id)
+            check_permission(current_admin, "edit_dish")
             cat.display_order = item.display_order
     await db.commit()
     return {"status": "reordered"}

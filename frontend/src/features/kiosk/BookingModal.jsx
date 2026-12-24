@@ -5,13 +5,14 @@ import {
   X, CheckCircle, ChevronRight, AlertCircle, RefreshCw
 } from 'lucide-react';
 import { InteractiveFloorPlan } from './InteractiveFloorPlan';
+import { toISODate } from '../backoffice/format';
 import { LuxuryDatePicker } from '../../components/ui/LuxuryDatePicker';
 
 export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS', onClose }) => {
   const ui = useUI();
   const kioskUI = ui?.kiosk || {};
   const [step, setStep] = useState(1); // 1: Параметры и слоты, 2: Контакты, 3: Успех
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => toISODate(new Date()));
   const [guestsCount, setGuestsCount] = useState(2);
   const [zones, setZones] = useState([]);
   const [fullZones, setFullZones] = useState([]);
@@ -90,9 +91,8 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
         if (firstFree) {
           setSelectedTime(firstFree.time);
           setSelectedSlotEnd(firstFree.end_time);
-          if (!suggestedTableId) {
-            setSuggestedTableId(firstFree.suggested_table_id);
-          }
+          // Стол, выбранный в другом зале или на другое время, больше не подходит
+          setSuggestedTableId((prev) => (firstFree.available_table_ids?.includes(prev) ? prev : firstFree.suggested_table_id));
         } else {
           setSelectedTime('');
           setSelectedSlotEnd('');
@@ -227,7 +227,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
             </div>
 
             <span style={{ fontSize: '12px', color: 'var(--accent-gold)', fontWeight: '700', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
-              Бронь подтверждена
+              Стол забронирован
             </span>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '30px', color: '#fff', margin: '6px 0 10px' }}>
               Ждём вас в гости!
@@ -343,7 +343,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
               <LuxuryDatePicker
                 label="Дата визита:"
                 value={date}
-                minDate={new Date().toISOString().split('T')[0]}
+                minDate={toISODate(new Date())}
                 onChange={(newDate) => setDate(newDate)}
                 showPills={true}
                 pillsCount={7}
@@ -361,7 +361,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                   selectedTableId={suggestedTableId}
                   onSelectTable={(tId) => setSuggestedTableId(tId)}
                   guestsCount={guestsCount}
-                  availableTableIds={availableSlots.find((s) => s.time === selectedTime)?.available_table_ids || []}
+                  availableTableIds={isLoadingSlots ? null : (availableSlots.find((s) => s.time === selectedTime)?.available_table_ids || [])}
                   selectedTime={selectedTime}
                 />
               </div>

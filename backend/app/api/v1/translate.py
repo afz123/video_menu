@@ -2,9 +2,11 @@ import urllib.parse
 import json
 import logging
 from typing import Dict, List, Optional
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 import httpx
+
+from app.core.security import get_current_admin
 
 logger = logging.getLogger("video_menu.translate")
 
@@ -100,7 +102,8 @@ class TranslateRequest(BaseModel):
 class TranslateResponse(BaseModel):
     translations: Dict[str, Dict[str, str]]
 
-@router.post("", response_model=TranslateResponse)
+# Перевод уходит во внешний сервис: без входа им пользовался бы кто угодно от имени ресторана
+@router.post("", response_model=TranslateResponse, dependencies=[Depends(get_current_admin)])
 async def translate_content(req: TranslateRequest):
     translations: Dict[str, Dict[str, str]] = {}
     active_keys = [k for k, v in req.fields.items() if v and v.strip()]

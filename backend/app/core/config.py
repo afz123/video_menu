@@ -122,6 +122,7 @@ DEFAULT_UI_CONFIG = {
         "show_split_bill": True,          # Калькулятор разделения счета (1-6 чел)
         "show_smart_item_split": True,    # Позиционный сплит-чек по персонам и блюдам
         "show_tip_tiers": True,           # Выбор чаевых (10%, 15%, 20%)
+        "show_delivery_btn": True,        # Доставка и самовывоз из корзины
     },
     # 5. Уличный экран / Kiosk Mode
     "kiosk": {
@@ -149,6 +150,11 @@ DEFAULT_UI_CONFIG = {
         "show_inventory_tab": True,
         "show_recipes_tab": True,
         "show_finance_tab": True,
+        "show_telegram_reports": True,
+        "show_overview_tab": True,
+        "show_team_tab": True,
+        "show_guests_tab": True,
+        "show_delivery_tab": True,
     },
     # 7. Блок 1: Управление кухней и таймингами
     "kitchen_pacing": {
@@ -164,6 +170,10 @@ DEFAULT_UI_CONFIG = {
         "sound_alerts_enabled": True,        # Звуковое оповещение при новом заказе
         "notify_waiter_on_ready": True,      # Пуш официанту, когда блюдо готово
         "alert_critical_delay_minutes": 18,  # Минут до красного тревожного мигания
+        "show_recipe_btn": True,             # Техкарта блюда из заказа
+        "show_stop_btn": True,               # Стоп-лист с экрана кухни
+        "show_board_btn": True,              # Сводка: заготовки, сроки, нехватка, поставки
+        "show_summary": True,                # Сколько порций каждого блюда готовить
     }
 }
 

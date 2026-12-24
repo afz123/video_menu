@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { MODULES, useModules } from '../../context/ModuleContext';
 import { backofficeService } from '../../services/backofficeService';
 import { Button, DataTable, Field, Input, Note, Panel, Select, Switcher, Tag, useAction, useRemote } from './shared';
 import { formatDateTime, formatMoney, minutesSince, parseAmount } from './format';
+import { printBill } from './printBill';
 
 const ITEM_STATUS = {
   PENDING: ['Принят', ''], COOKING: ['Готовится', 'warning'], READY: ['Готов', 'good'],
   SERVED: ['Подан', ''], CANCELLED: ['Отменён', 'critical']
 };
+const OFF_PREMISE = ['DELIVERY', 'PICKUP'];
 const ORDER_STATUS = { OPEN: ['Открыт', 'warning'], CLOSED: ['Оплачен', 'good'], CANCELLED: ['Отменён', ''], REFUNDED: ['Возврат', 'critical'] };
 
 const Shift = ({ svc, floor, reload }) => {
@@ -69,7 +72,7 @@ const Shift = ({ svc, floor, reload }) => {
   );
 };
 
-const DishPicker = ({ dishes, currency, busy, onSend }) => {
+export const DishPicker = ({ dishes, currency, busy, onSend }) => {
   const [query, setQuery] = useState('');
   const [cart, setCart] = useState([]);
   const [setup, setSetup] = useState(null);
@@ -166,7 +169,39 @@ const Payment = ({ order, methods, busy, onPay }) => {
   );
 };
 
-const OrderCard = ({ svc, order, methods, onChanged }) => {
+/** Гость счёта: кто за столом, сколько у него бонусов и сколько можно списать. */
+const GuestLine = ({ svc, order, busy, run }) => {
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const guest = order.guest;
+  if (order.status !== 'OPEN') return guest ? <p className="bo-hint">Гость: {guest.name || guest.phone}</p> : null;
+  if (!guest) {
+    return (
+      <div className="bo-row" style={{ alignItems: 'flex-end', margin: '10px 0' }}>
+        <Field label="Телефон гостя для бонусов"><Input value={phone} onChange={setPhone} inputMode="tel" /></Field>
+        <Field label="Имя, если новый"><Input value={name} onChange={setName} /></Field>
+        <Button disabled={busy || !phone.trim()} onClick={() => run(async () => svc.linkGuest(order.id, { phone, name: name || null }), (r) => `Бонусов у гостя: ${r.guest.balance}`)}>Найти</Button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ margin: '10px 0' }}>
+      <p>{guest.name || guest.phone}, бонусов: {guest.balance}</p>
+      {guest.notes && <p className="bo-hint">{guest.notes}</p>}
+      <div className="bo-row" style={{ alignItems: 'flex-end', marginTop: 6 }}>
+        {guest.limit > 0 && <>
+          <Field label={`Списать бонусы, до ${guest.limit}`}><Input value={amount} onChange={setAmount} inputMode="decimal" placeholder={String(order.bonus_amount || '')} /></Field>
+          <Button disabled={busy || parseAmount(amount) === null} onClick={() => run(async () => { const r = await svc.spendBonus(order.id, parseAmount(amount)); setAmount(''); return r; })}>Списать</Button>
+        </>}
+        <Button disabled={busy} onClick={() => run(async () => svc.linkGuest(order.id, {}))}>Убрать гостя</Button>
+      </div>
+    </div>
+  );
+};
+
+export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) => {
+  const { hasModule } = useModules();
   const [mode, setMode] = useState(null); // { type, item }
   const [text, setText] = useState('');
   const [value, setValue] = useState('');
@@ -195,7 +230,7 @@ const OrderCard = ({ svc, order, methods, onChanged }) => {
   const form = mode && FORMS[mode.type];
 
   return (
-    <Panel title={`Стол ${order.table_number}, счёт №${order.id}`} actions={<Tag tone={tone}>{label}</Tag>}>
+    <Panel title={`${OFF_PREMISE.includes(order.source) ? '' : 'Стол '}${order.table_number}, счёт №${order.id}`} actions={<Tag tone={tone}>{label}</Tag>}>
       <Note note={note} />
       <p className="bo-hint">
         {formatDateTime(order.opened_at)}. Гостей: {order.guests_count}. Официант: {order.waiter || 'не назначен'}
@@ -222,18 +257,22 @@ const OrderCard = ({ svc, order, methods, onChanged }) => {
         <div className="bo-total"><span>Позиции</span><span>{money(order.subtotal)}</span></div>
         {order.discount_amount > 0 && <div className="bo-total"><span>Скидка {order.discount_percent}%, {order.discount_reason}</span><span>−{money(order.discount_amount)}</span></div>}
         {order.service_amount > 0 && <div className="bo-total"><span>Обслуживание {order.service_percent}%</span><span>{money(order.service_amount)}</span></div>}
+        {order.delivery_fee > 0 && <div className="bo-total"><span>Доставка</span><span>{money(order.delivery_fee)}</span></div>}
+        {order.bonus_amount > 0 && <div className="bo-total"><span>Оплачено бонусами</span><span>−{money(order.bonus_amount)}</span></div>}
         {order.tip_amount > 0 && <div className="bo-total"><span>Чаевые</span><span>{money(order.tip_amount)}</span></div>}
         <div className="bo-total main"><span>Итого</span><span>{money(order.total)}</span></div>
         {order.payments.map((p, i) => <div className="bo-total" key={i}><span>{p.amount < 0 ? 'Возврат' : 'Оплата'}, {p.method}</span><span>{money(p.amount)}</span></div>)}
       </div>
+      {hasModule(MODULES.LOYALTY) && <GuestLine svc={svc} order={order} busy={busy} run={run} />}
       <div className="bo-row" style={{ margin: '14px 0' }}>
         {isOpen && active.length > 0 && <Button kind="primary" onClick={() => open(mode?.type === 'pay' ? null : { type: 'pay' })}>Оплата</Button>}
         {isOpen && <>
           <Button onClick={() => open({ type: 'discount' })}>Скидка</Button>
-          <Button onClick={() => open({ type: 'table' })}>Пересадить</Button>
+          {!OFF_PREMISE.includes(order.source) && <Button onClick={() => open({ type: 'table' })}>Пересадить</Button>}
           <Button onClick={() => open({ type: 'guests' })}>Гости</Button>
           <Button kind="danger" onClick={() => open({ type: 'cancel' })}>Отменить счёт</Button>
         </>}
+        {active.length > 0 && <Button onClick={() => printBill(order, restaurantName)}>Печать счёта</Button>}
         {order.status === 'CLOSED' && <Button kind="danger" onClick={() => open({ type: 'refund' })}>Возврат</Button>}
       </div>
       {mode?.type === 'pay' && <Payment key={order.total} order={order} methods={methods} busy={busy} onPay={(data) => run(() => svc.pay(order.id, data), (r) => (r.change > 0 ? `Счёт закрыт. Сдача ${money(r.change)}` : 'Счёт закрыт'))} />}
@@ -253,13 +292,13 @@ const OrderCard = ({ svc, order, methods, onChanged }) => {
   );
 };
 
-export const PosPanel = ({ slug, dishes }) => {
+export const PosPanel = ({ slug, dishes, restaurantName }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
   const [view, setView] = useState('floor');
   const [table, setTable] = useState(null);
   const [order, setOrder] = useState(null);
   const floor = useRemote(() => svc.floor(), [svc]);
-  const history = useRemote(() => (view === 'floor' ? Promise.resolve([]) : view === 'orders' ? svc.orders() : svc.shifts()), [svc, view]);
+  const history = useRemote(() => (view === 'floor' ? Promise.resolve([]) : view === 'orders' ? svc.orders() : svc.cashShifts()), [svc, view]);
   const { busy, note, run } = useAction();
   const currency = floor.data?.currency;
 
@@ -316,7 +355,7 @@ export const PosPanel = ({ slug, dishes }) => {
           </Panel>
           <div className="bo">
             {!table && <Panel title="Счёт"><p className="bo-hint">Выберите стол, чтобы открыть счёт или принять заказ.</p></Panel>}
-            {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data.payment_methods} onChanged={changed} />}
+            {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data.payment_methods} onChanged={changed} restaurantName={restaurantName} />}
             {table && (!order || order.status === 'OPEN') && (
               <Panel title={order ? 'Дозаказ' : `Новый заказ, стол ${table}`}>
                 <DishPicker key={table} dishes={dishes} currency={currency} busy={busy}
@@ -336,7 +375,7 @@ export const PosPanel = ({ slug, dishes }) => {
               { title: 'Сумма', num: true, render: (o) => formatMoney(o.total, o.currency) }
             ]} />
           </Panel>
-          {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data?.payment_methods || []} onChanged={changed} />}
+          {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data?.payment_methods || []} onChanged={changed} restaurantName={restaurantName} />}
         </div>
       )}
       {view === 'shifts' && (

@@ -39,7 +39,7 @@ export const SmartBillSplitModal = ({
 
       for (let i = 0; i < qty; i++) {
         list.push({
-          uid: `${item.dish?.id || itemIdx}_${i}`,
+          uid: `${itemIdx}_${i}`,
           dishId: item.dish?.id,
           name: qty > 1 ? `${baseName} (#${i + 1})` : baseName,
           baseName,

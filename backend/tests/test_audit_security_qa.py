@@ -198,6 +198,11 @@ async def test_stop_list_concurrency_burst(client, admin_headers):
         assert r.status_code == 200
         assert "is_available" in r.json()
 
+    # SQLite не блокирует строки, и блюдо могло остаться на стопе: следующим тестам оно нужно в продаже
+    state = next(d for d in (await client.get("/api/v1/dishes?restaurant_id=1")).json() if d["id"] == dish_id)
+    if not state["is_available"]:
+        await client.patch(f"/api/v1/dishes/{dish_id}/toggle-stop-list", headers=admin_headers)
+
 
 @pytest.mark.asyncio
 async def test_master_demo_token_disabled_in_production(client, monkeypatch):

@@ -37,6 +37,7 @@ class BackofficeSettings(Base):
     cancel_alert_percent = Column(Numeric(5, 2), nullable=False, default=3)
     default_cook_minutes = Column(Integer, nullable=False, default=20)
     purchase_cover_days = Column(Integer, nullable=False, default=7)     # на сколько дней закупаем
+    expiry_alert_days = Column(Integer, nullable=False, default=3)       # за сколько дней предупреждать о сроке годности
     kitchen_stations = Column(JSON, nullable=False, default=list)        # [{"code": "HOT", "name": "Горячий цех"}]
 
 
@@ -54,6 +55,10 @@ class Supplier(Base):
     tax_id = Column(String(32), nullable=True)
     payment_terms_days = Column(Integer, nullable=False, default=0)   # отсрочка платежа
     lead_time_days = Column(Integer, nullable=False, default=1)       # срок поставки
+    address = Column(String(256), nullable=True)
+    bank_details = Column(Text, nullable=True)
+    contract_number = Column(String(80), nullable=True)
+    contract_until = Column(Date, nullable=True)
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -94,6 +99,61 @@ class PurchaseOrderLine(Base):
 
 # ---------------------------------------------------------------- Склад
 
+class SupplierPrice(Base):
+    """Прайс-лист: последняя цена товара у поставщика. Обновляется вручную, из файла и каждой накладной."""
+    __tablename__ = "supplier_prices"
+    __table_args__ = (UniqueConstraint("supplier_id", "ingredient_id"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    ingredient_id = Column(Integer, ForeignKey("ingredients.id", ondelete="CASCADE"), nullable=False, index=True)
+    price = Column(COST, nullable=False)
+    previous_price = Column(COST, nullable=True)
+    min_quantity = Column(QTY, nullable=False, default=0)          # меньше поставщик не привезёт
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    changed_at = Column(DateTime, nullable=True)                   # когда цена менялась последний раз
+
+    ingredient = relationship("Ingredient", lazy="selectin")
+
+
+class SupplierClaim(Base):
+    """Рекламация: брак при приёмке. На склад он не попал, и долга за него нет."""
+    __tablename__ = "supplier_claims"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    ingredient_id = Column(Integer, ForeignKey("ingredients.id"), nullable=False)
+    document_id = Column(Integer, ForeignKey("stock_documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    quantity = Column(QTY, nullable=False)
+    price = Column(COST, nullable=False, default=0)
+    reason = Column(String(160), nullable=False)
+    status = Column(String(8), nullable=False, default="OPEN", index=True)      # OPEN, SENT, CLOSED
+    resolution = Column(String(12), nullable=True)                 # REPLACED, DISCOUNT, REJECTED
+    note = Column(String(256), nullable=True)
+    created_by = Column(String(64), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    closed_at = Column(DateTime, nullable=True)
+
+    ingredient = relationship("Ingredient", lazy="selectin")
+
+
+class SupplierNote(Base):
+    """Звонок, заметка или дело по поставщику."""
+    __tablename__ = "supplier_notes"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(8), nullable=False)                       # CALL, NOTE, TASK
+    text = Column(String(500), nullable=False)
+    due_date = Column(Date, nullable=True)
+    is_done = Column(Boolean, nullable=False, default=False)
+    created_by = Column(String(64), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
 class Ingredient(Base):
     """Складская номенклатура: сырьё (raw) или полуфабрикат (semi)."""
     __tablename__ = "ingredients"
@@ -105,6 +165,7 @@ class Ingredient(Base):
     kind = Column(String(8), nullable=False, default="raw")
     unit = Column(String(16), nullable=False)                      # кг, л, шт
     group_name = Column(String(64), nullable=True)
+    storage_place = Column(String(64), nullable=True)              # полка, холодильник: порядок в инвентаризации
     min_stock = Column(QTY, nullable=False, default=0)
     default_supplier_id = Column(Integer, ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True)
     # Полуфабрикат: выход техкарты и способ списания.
@@ -172,6 +233,7 @@ class StockDocumentLine(Base):
     quantity = Column(QTY, nullable=False)                         # для INVENTORY — фактический остаток
     price = Column(COST, nullable=False, default=0)
     book_quantity = Column(QTY, nullable=True)                     # учётный остаток на момент инвентаризации
+    expires_at = Column(Date, nullable=True)                       # годен до, для накладных и заготовок
 
     ingredient = relationship("Ingredient", lazy="joined")
 
@@ -252,7 +314,7 @@ class SalesOrder(Base):
     restaurant_id = _restaurant_fk()
     shift_id = Column(Integer, ForeignKey("cash_shifts.id"), nullable=True, index=True)
     table_number = Column(String(32), nullable=False, index=True)
-    source = Column(String(16), nullable=False, default="STAFF")   # STAFF, QR
+    source = Column(String(16), nullable=False, default="STAFF")   # STAFF, QR, DELIVERY, PICKUP
     status = Column(String(12), nullable=False, default="OPEN", index=True)
     waiter = Column(String(64), nullable=True)
     guests_count = Column(Integer, nullable=False, default=1)
@@ -264,6 +326,9 @@ class SalesOrder(Base):
     service_percent = Column(Numeric(5, 2), nullable=False, default=0)
     service_amount = Column(MONEY, nullable=False, default=0)
     tip_amount = Column(MONEY, nullable=False, default=0)
+    guest_id = Column(Integer, nullable=True, index=True)          # LoyaltyGuest, без внешнего ключа: добавлен миграцией
+    bonus_amount = Column(MONEY, nullable=False, default=0)        # оплачено бонусами гостя, уменьшает итог
+    delivery_fee = Column(MONEY, nullable=False, default=0)
     total = Column(MONEY, nullable=False, default=0)
     cost_total = Column(MONEY, nullable=False, default=0)
     cancel_reason = Column(String(160), nullable=True)
@@ -379,3 +444,162 @@ class FinanceTransaction(Base):
 
     account = relationship("FinanceAccount", lazy="joined")
     category = relationship("FinanceCategory", lazy="joined")
+
+
+# ---------------------------------------------------------------- Гости и бонусы, доставка
+
+class GuestProgramSettings(Base):
+    """Правила бонусной программы и доставки ресторана."""
+    __tablename__ = "guest_program_settings"
+
+    restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), primary_key=True)
+    bonus_earn_percent = Column(Numeric(5, 2), nullable=False, default=5)          # сколько начисляем с оплаты
+    bonus_max_spend_percent = Column(Numeric(5, 2), nullable=False, default=30)    # какую часть счёта можно оплатить
+    delivery_enabled = Column(Boolean, nullable=False, default=True)
+    pickup_enabled = Column(Boolean, nullable=False, default=True)
+    delivery_fee = Column(MONEY, nullable=False, default=0)
+    delivery_free_from = Column(MONEY, nullable=True)                              # None — бесплатной доставки нет
+    delivery_min_total = Column(MONEY, nullable=False, default=0)
+
+
+class LoyaltyGuest(Base):
+    """Гость, которого узнают по телефону. phone_key — последние 9 цифр: «+992 90…» и «90…» — один гость."""
+    __tablename__ = "loyalty_guests"
+    __table_args__ = (UniqueConstraint("restaurant_id", "phone_key", name="uq_loyalty_guest_phone"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    phone = Column(String(32), nullable=False)
+    phone_key = Column(String(16), nullable=False)
+    name = Column(String(128), nullable=True)
+    birthday = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    bonus_balance = Column(MONEY, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BonusEntry(Base):
+    """Журнал бонусов. kind: EARN, SPEND, REVERT (возврат счёта), ADJUST (вручную)."""
+    __tablename__ = "bonus_entries"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    guest_id = Column(Integer, ForeignKey("loyalty_guests.id", ondelete="CASCADE"), nullable=False, index=True)
+    order_id = Column(Integer, ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind = Column(String(8), nullable=False)
+    amount = Column(MONEY, nullable=False)
+    comment = Column(String(160), nullable=True)
+    created_by = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class DeliveryOrder(Base):
+    """
+    Доставка (DELIVERY) или самовывоз (PICKUP). Статусы: NEW, CONFIRMED, ON_WAY, DONE, CANCELLED.
+    Заказ с сайта ждёт в NEW: на кухню и в кассу он уходит только после подтверждения сотрудником.
+    """
+    __tablename__ = "delivery_orders"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    kind = Column(String(8), nullable=False)
+    status = Column(String(12), nullable=False, default="NEW", index=True)
+    source = Column(String(8), nullable=False, default="ONLINE")   # ONLINE, STAFF
+    public_token = Column(String(48), nullable=False, unique=True)
+    guest_name = Column(String(128), nullable=False)
+    guest_phone = Column(String(32), nullable=False)
+    address = Column(String(256), nullable=True)
+    comment = Column(String(500), nullable=True)
+    due_time = Column(String(5), nullable=True)                    # "HH:MM", пусто — как можно скорее
+    cart = Column(JSON, nullable=False, default=list)
+    items_total = Column(MONEY, nullable=False, default=0)
+    fee = Column(MONEY, nullable=False, default=0)
+    courier = Column(String(64), nullable=True)
+    order_id = Column(Integer, ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    cancel_reason = Column(String(160), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    confirmed_at = Column(DateTime, nullable=True)
+    done_at = Column(DateTime, nullable=True)
+
+
+# ---------------------------------------------------------------- Персонал
+
+class StaffMember(Base):
+    """Сотрудник для графика и зарплаты. login связывает его с продажами в кассе."""
+    __tablename__ = "staff_members"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    name = Column(String(128), nullable=False)
+    position = Column(String(64), nullable=True)
+    phone = Column(String(32), nullable=True)
+    login = Column(String(64), nullable=True)
+    pay_type = Column(String(8), nullable=False, default="SHIFT")  # HOUR, SHIFT, MONTH
+    rate = Column(MONEY, nullable=False, default=0)
+    sales_percent = Column(Numeric(5, 2), nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+
+
+class WorkShift(Base):
+    """Смена сотрудника: план и факт местным временем. Конец раньше начала — смена через полночь."""
+    __tablename__ = "work_shifts"
+    __table_args__ = (UniqueConstraint("member_id", "work_date", name="uq_work_shift_day"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    member_id = Column(Integer, ForeignKey("staff_members.id", ondelete="CASCADE"), nullable=False, index=True)
+    work_date = Column(Date, nullable=False, index=True)
+    plan_start = Column(String(5), nullable=True)
+    plan_end = Column(String(5), nullable=True)
+    fact_start = Column(String(5), nullable=True)
+    fact_end = Column(String(5), nullable=True)
+
+
+class PayrollEntry(Base):
+    """BONUS, FINE, PAYMENT (выплата зарплаты), TIPS (выдача чаевых). entry_date относит запись к периоду."""
+    __tablename__ = "payroll_entries"
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    member_id = Column(Integer, ForeignKey("staff_members.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(8), nullable=False)
+    amount = Column(MONEY, nullable=False)
+    entry_date = Column(Date, nullable=False, index=True)
+    comment = Column(String(160), nullable=True)
+    transaction_id = Column(Integer, ForeignKey("finance_transactions.id"), nullable=True)
+    created_by = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ---------------------------------------------------------------- Посещаемость
+
+class UsageCounter(Base):
+    """Счётчики открытий меню и киоска по учётным дням. Личных данных гостя здесь нет."""
+    __tablename__ = "usage_counters"
+    __table_args__ = (UniqueConstraint("restaurant_id", "day", "event", name="uq_usage_counter"),)
+
+    id = Column(Integer, primary_key=True)
+    restaurant_id = _restaurant_fk()
+    day = Column(Date, nullable=False)
+    event = Column(String(24), nullable=False)
+    count = Column(Integer, nullable=False, default=0)
+
+
+class ReportSettings(Base):
+    """Отчёты и срочные оповещения в Telegram. Чат отдельный: цифры не должны попасть в чат официантов."""
+    __tablename__ = "report_settings"
+
+    restaurant_id = Column(Integer, ForeignKey("restaurants.id", ondelete="CASCADE"), primary_key=True)
+    is_enabled = Column(Boolean, nullable=False, default=False)
+    chat_id = Column(String(64), nullable=True)                    # владелец или группа управляющих
+    kitchen_chat_id = Column(String(64), nullable=True)            # шеф: утренняя сводка кухни без финансов
+    send_time = Column(String(5), nullable=False, default="09:00") # местное время ресторана
+    weekly = Column(Boolean, nullable=False, default=True)         # по понедельникам за прошлую неделю
+    monthly = Column(Boolean, nullable=False, default=True)        # первого числа за прошлый месяц
+    alerts_enabled = Column(Boolean, nullable=False, default=True)
+    skip_modules = Column(JSON, nullable=False, default=list)
+    last_daily = Column(Date, nullable=True)
+    checked_at = Column(DateTime, nullable=True)
+    active_alerts = Column(JSON, nullable=False, default=list)     # уже отправленные и ещё не решённые
+    last_sent_at = Column(DateTime, nullable=True)
+    last_error = Column(String(256), nullable=True)

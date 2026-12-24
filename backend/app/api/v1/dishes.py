@@ -192,6 +192,7 @@ async def reorder_dishes(
     current_admin: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
+    check_permission(current_admin, "edit_dish")
     for item in items:
         dish = await db.get(Dish, item.id)
         if dish:
@@ -212,6 +213,7 @@ async def upload_dish_video(
     stores in temp storage, creates MediaAsset in PROCESSING state,
     and dispatches background FFmpeg transcoding.
     """
+    check_permission(current_admin, "edit_dish")
     ext = Path(file.filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(

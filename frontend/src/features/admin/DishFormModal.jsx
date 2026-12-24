@@ -77,7 +77,7 @@ export const DishFormModal = ({
   // Other fields
   const [price, setPrice] = useState(dishToEdit?.price !== undefined ? String(dishToEdit.price) : '');
   const [currency, setCurrency] = useState(dishToEdit?.currency || defaultCurrency || 'TJS');
-  const [weightInfo, setWeightInfo] = useState(dishToEdit?.weight || '350 г');
+  const [weightInfo, setWeightInfo] = useState(dishToEdit?.weight || '');
   // CALORIES ARE EMPTY BY DEFAULT! Only filled if explicitly provided in existing dish!
   const [caloriesInfo, setCaloriesInfo] = useState(dishToEdit?.calories || '');
   const [allergens, setAllergens] = useState(

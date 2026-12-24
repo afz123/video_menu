@@ -12,13 +12,15 @@ export const SmartServiceBar = ({
   hidden = false,
   callTypesEnabled = ['waiter', 'bill', 'sommelier', 'hookah', 'admin'],
   availableTables = [],
-  canDispatch = true,
+  canDispatch: licensedDispatch = true,
   canOrder = true,
   onOpenCart,
   onSetTableNumber
 }) => {
   const ui = useUI();
   const bar = ui?.service_bar || {};
+  // Скрытая планка убирает вызовы, но не корзину: иначе набранный заказ нельзя открыть
+  const canDispatch = licensedDispatch && bar.show_service_bar !== false;
   const kitchenPacing = ui?.kitchen_pacing || {};
   const isCooldownEnabled = kitchenPacing.enable_waiter_call_cooldown !== false;
   const cooldownDuration = Number(kitchenPacing.cooldown_seconds) || 45;
@@ -45,7 +47,7 @@ export const SmartServiceBar = ({
 
     const checkCooldown = () => {
       try {
-        const stored = sessionStorage.getItem(`waiter_call_ts_${restaurantSlug}_${table.trim()}`);
+        const stored = sessionStorage.getItem(`waiter_call_ts_${restaurantSlug}_${table.trim()}_${specialistType}`);
         if (!stored) {
           setRemainingCooldown(0);
           return;
@@ -61,11 +63,11 @@ export const SmartServiceBar = ({
     checkCooldown();
     const timer = setInterval(checkCooldown, 1000);
     return () => clearInterval(timer);
-  }, [table, restaurantSlug, isCooldownEnabled, cooldownDuration]);
+  }, [table, restaurantSlug, isCooldownEnabled, cooldownDuration, specialistType]);
 
   const isTableFromQr = Boolean(table);
   const [billMethod, setBillMethod] = useState('card'); // 'card' | 'cash'
-  const [npsRating, setNpsRating] = useState(5);
+  const [npsRating, setNpsRating] = useState(null); // null — гость ещё не ставил оценку
   const [guestNote, setGuestNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
@@ -83,7 +85,7 @@ export const SmartServiceBar = ({
 
     // Cooldown Anti-spam Protection (if enabled)
     if (modalType === 'WAITER' && isCooldownEnabled && remainingCooldown > 0) {
-      setToastMessage(`⏳ Официант уже уведомлен и идет к вам (повторный вызов через ${remainingCooldown} сек)`);
+      setToastMessage(`⏳ Вызов уже отправлен, к вам идут (повторный вызов через ${remainingCooldown} сек)`);
       setTimeout(() => setToastMessage(null), 4000);
       setIsModalOpen(false);
       return;
@@ -98,11 +100,12 @@ export const SmartServiceBar = ({
 
       if (modalType === 'BILL') {
         reqType = billMethod === 'card' ? 'request_bill_card' : 'request_bill_cash';
-        const npsText = `Оценка визита: ${npsRating}/5 ⭐.`;
-        comment = `Запрос счёта: оплата ${billMethod === 'card' ? 'банковской картой' : 'наличными'}. ${npsText} ${guestNote.trim()}`;
+        const rated = bar.show_nps_rating !== false && npsRating !== null;
+        const npsText = rated ? `Оценка визита: ${npsRating}/5 ⭐. ` : '';
+        comment = `Запрос счёта: оплата ${billMethod === 'card' ? 'банковской картой' : 'наличными'}. ${npsText}${guestNote.trim()}`;
         
         // If guest gave low score (1-3), also add manager alert in comment
-        if (npsRating <= 3) {
+        if (rated && npsRating <= 3) {
           comment = `⚠️ ВНИМАНИЕ: Гость оценил визит на ${npsRating}/5 звёзд! Требуется внимание управляющего.\n` + comment;
         }
       } else {
@@ -141,13 +144,13 @@ export const SmartServiceBar = ({
         guest_session_id: guestSessionId || undefined,
         request_type: reqType,
         guest_comment: comment,
-        nps_score: (modalType === 'BILL' && bar.show_nps_rating !== false) ? npsRating : undefined
+        nps_score: (modalType === 'BILL' && bar.show_nps_rating !== false && npsRating !== null) ? npsRating : undefined
       });
 
       // Save cooldown timestamp for table
       if (modalType === 'WAITER' && isCooldownEnabled) {
         try {
-          sessionStorage.setItem(`waiter_call_ts_${restaurantSlug}_${table.trim()}`, Date.now().toString());
+          sessionStorage.setItem(`waiter_call_ts_${restaurantSlug}_${table.trim()}_${specialistType}`, Date.now().toString());
           setRemainingCooldown(cooldownDuration);
         } catch (_) {}
       }
@@ -167,15 +170,13 @@ export const SmartServiceBar = ({
       setToastMessage(toast);
       setTimeout(() => setToastMessage(null), 4500);
       setGuestNote('');
+      setNpsRating(null);
     } catch (err) {
       alert('Ошибка отправки вызова: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
   };
-
-  // If entire service bar is disabled in UI config — render nothing
-  if (bar.show_service_bar === false) return null;
 
   // Демонтаж из DOM: если ни одна кнопка не разрешена лицензией/конфигом и корзина пуста
   const hasAnyAction =
@@ -616,8 +617,8 @@ export const SmartServiceBar = ({
                       <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>
                         Оцените ваш визит сегодня:
                       </span>
-                      <span style={{ fontSize: '11px', color: npsRating >= 4 ? 'var(--accent-gold)' : '#f87171', fontWeight: '700' }}>
-                        {npsRating === 5 ? 'Превосходно! ✨' : npsRating === 4 ? 'Хорошо 👍' : 'Есть замечания ⚠️'}
+                      <span style={{ fontSize: '11px', color: npsRating === null || npsRating >= 4 ? 'var(--accent-gold)' : '#f87171', fontWeight: '700' }}>
+                        {npsRating === null ? 'Нажмите на звезду' : npsRating === 5 ? 'Превосходно! ✨' : npsRating === 4 ? 'Хорошо 👍' : 'Есть замечания ⚠️'}
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>

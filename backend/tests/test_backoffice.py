@@ -8,6 +8,7 @@ import pytest_asyncio
 
 from app.core.database import get_session
 from app.core.security import create_admin_token
+from app.models.admin_user import AdminUser
 from app.models.category import Category
 from app.models.dish import Dish
 from app.models.restaurant import Restaurant
@@ -65,6 +66,16 @@ class Shop:
         # С запасом в день: учётная дата зависит от часового пояса ресторана
         today = datetime.utcnow().date()
         return await self.get(f"/analytics/dashboard?date_from={today - timedelta(days=1)}&date_to={today + timedelta(days=1)}")
+
+
+async def staff(shop, role, permissions, username=None):
+    """Заголовки сотрудника. Сервер сверяет токен с учётной записью, поэтому она должна существовать."""
+    username = username or f"u-{uuid.uuid4().hex[:8]}"
+    async with await get_session() as db:
+        db.add(AdminUser(username=username, password_hash="x", role=role, permissions=permissions,
+                         restaurant_id=shop.rid, is_active=True))
+        await db.commit()
+    return {"Authorization": "Bearer " + create_admin_token(role, permissions, shop.rid, shop.slug, username=username)}
 
 
 @pytest_asyncio.fixture
@@ -239,7 +250,8 @@ async def test_shift_and_payment_guards(shop):
 @pytest.mark.asyncio
 async def test_license_permission_and_tenant_isolation(shop, client, admin_headers):
     other = await client.get("/api/v1/restaurants/asr-royale")
-    waiter = {"Authorization": "Bearer " + create_admin_token("waiter", ["operate_pos"], shop.rid, shop.slug, username="ali")}
+    name = f"ali-{uuid.uuid4().hex[:6]}"
+    waiter = await staff(shop, "waiter", ["operate_pos"], name)
     stranger = {"Authorization": "Bearer " + create_admin_token("manager", ["*"], other.json()["id"], "asr-royale")}
     await shop.get("/pos/floor", headers=waiter)
     await shop.get("/finance/overview?date_from=2026-01-01&date_to=2026-01-02", headers=waiter, expect=403)
@@ -250,7 +262,7 @@ async def test_license_permission_and_tenant_isolation(shop, client, admin_heade
     await shop.get("/documents", headers=buyer, expect=403)
     assert (await client.get(f"{shop.base}/pos/floor")).status_code == 401
     order = await shop.post("/pos/orders", {"table_number": "1", "items": [{"dish_id": shop.dish_id}]}, headers=waiter)
-    assert order["waiter"] == "ali"
+    assert order["waiter"] == name
     await shop.post(f"/pos/orders/{order['id']}/discount", {"percent": 10, "reason": "Друг"}, headers=waiter, expect=403)
 
     supplier = await shop.supplier()

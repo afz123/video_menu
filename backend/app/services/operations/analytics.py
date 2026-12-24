@@ -11,11 +11,11 @@ from app.models.dish import Dish
 from app.models.operations import (
     BackofficeSettings, CashShift, FinanceAccount, FinanceCategory, FinanceTransaction, Ingredient,
     OrderPayment, PurchaseOrder, PurchaseOrderLine, SalesOrder, SalesOrderItem, StockBalance,
-    StockDocument, StockDocumentLine, StockMovement, Supplier,
+    StockDocument, StockDocumentLine, StockMovement, Supplier, SupplierPrice,
 )
 from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
-from app.services.operations.common import ZERO, business_date, iso, local_hour, money, period_bounds, qty
+from app.services.operations.common import ZERO, business_date, get_settings, iso, local_hour, money, period_bounds, qty
 from app.services.operations.orders import localized
 from app.services.operations.stock import RecipeBook, current_costs, default_warehouse, load_balances, recipe_cost
 
@@ -29,6 +29,11 @@ def percent(part: Decimal, whole: Decimal) -> Optional[float]:
 def revenue_of(order) -> Decimal:
     """Выручка без чаевых: они принадлежат персоналу."""
     return order.total - order.tip_amount
+
+
+def comparison_shift(days: int) -> int:
+    """На сколько дней назад сравнивать: короткий период — с теми же днями прошлой недели, иначе пятница спорит с четвергом."""
+    return days if days >= 7 else 7
 
 
 async def _closed_orders(db: AsyncSession, rid: int, start: datetime, end: datetime):
@@ -183,6 +188,11 @@ async def purchase_plan(db: AsyncSession, rid: int, cfg: BackofficeSettings) -> 
                PurchaseOrderLine.quantity > PurchaseOrderLine.received_quantity)
         .group_by(PurchaseOrderLine.ingredient_id))).all())
     costs = await current_costs(db, rid)
+    offers: dict[int, list] = defaultdict(list)
+    for p in (await db.execute(select(SupplierPrice).where(
+            SupplierPrice.restaurant_id == rid, SupplierPrice.price > 0).order_by(SupplierPrice.price))).scalars().all():
+        if suppliers[p.supplier_id].is_active:
+            offers[p.ingredient_id].append(p)
     out = []
     for item in ingredients:
         have = Decimal(stock.get(item.id) or 0)
@@ -190,16 +200,26 @@ async def purchase_plan(db: AsyncSession, rid: int, cfg: BackofficeSettings) -> 
         # Для нового ресторана делим на фактическое число дней с расходом, а не на всё окно
         days = max(1, min(CONSUMPTION_WINDOW_DAYS, (datetime.utcnow() - first).days + 1)) if first else 1
         daily = max(ZERO, -Decimal(total or 0) / days)
-        supplier = suppliers.get(item.default_supplier_id)
+        # Основной поставщик выбран человеком. Не выбран — берём самого дешёвого из прайсов
+        best = offers[item.id][0] if offers[item.id] else None
+        supplier = suppliers.get(item.default_supplier_id) or (suppliers[best.supplier_id] if best else None)
+        offer = next((p for p in offers[item.id] if supplier and p.supplier_id == supplier.id), None)
         horizon = cfg.purchase_cover_days + (supplier.lead_time_days if supplier else 1)
         need = max(daily * horizon, item.min_stock) - have - Decimal(ordered.get(item.id) or 0)
         if need <= 0:
             continue
-        price = costs.get(item.id, ZERO)
+        price = offer.price if offer else costs.get(item.id, ZERO)
+        if offer:
+            need = max(need, offer.min_quantity)
+        cheaper = None
+        if best and offer and best.price < offer.price:
+            cheaper = {"supplier_id": best.supplier_id, "supplier": suppliers[best.supplier_id].name, "price": best.price,
+                       "saving": money(need * (offer.price - best.price))}
         out.append({"ingredient_id": item.id, "name": item.name, "unit": item.unit, "stock": have,
                     "daily_usage": qty(daily), "days_left": round(float(have / daily), 1) if daily else None,
                     "suggested": qty(need), "price": price, "amount": money(need * price),
-                    "supplier_id": supplier.id if supplier else None, "supplier": supplier.name if supplier else None})
+                    "supplier_id": supplier.id if supplier else None, "supplier": supplier.name if supplier else None,
+                    "cheaper": cheaper})
     return sorted(out, key=lambda r: (r["days_left"] is None, r["days_left"] or 0))
 
 
@@ -251,6 +271,8 @@ async def recipe_overview(db: AsyncSession, restaurant: Restaurant) -> list[dict
     costs = await current_costs(db, restaurant.id)
     dishes = (await db.execute(select(Dish).where(Dish.restaurant_id == restaurant.id)
                                .order_by(Dish.category_id, Dish.display_order, Dish.id))).scalars().all()
+    cfg = await get_settings(db, restaurant.id)
+    share = Decimal(cfg.target_food_cost_percent) / 100
     out = []
     for dish in dishes:
         need = book.dish_consumption(dish.id, 1)
@@ -261,6 +283,7 @@ async def recipe_overview(db: AsyncSession, restaurant: Restaurant) -> list[dict
                     "cost": money(cost) if cost is not None else None,
                     "margin": price - money(cost) if cost is not None else None,
                     "food_cost_percent": percent(money(cost), price) if cost is not None else None,
+                    "target_price": money(cost / share) if cost is not None else None,   # цена, при которой фудкост равен цели
                     "missing_costs": [book.ingredients[i].name for i in need if not costs.get(i)],
                     "is_available": dish.is_available})
     return out
@@ -271,7 +294,8 @@ async def dashboard(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     rid = restaurant.id
     start, end = period_bounds(cfg, date_from, date_to)
     length = (date_to - date_from).days + 1
-    prev_start, prev_end = period_bounds(cfg, date_from - timedelta(days=length), date_from - timedelta(days=1))
+    shift = timedelta(days=comparison_shift(length))
+    prev_start, prev_end = period_bounds(cfg, date_from - shift, date_to - shift)
 
     orders = await _closed_orders(db, rid, start, end)
     prev = await _closed_orders(db, rid, prev_start, prev_end)
@@ -349,17 +373,18 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     rid, cur = restaurant.id, restaurant.currency or ""
     out: list[dict] = []
 
-    def add(severity: str, area: str, title: str, action: str, impact: Optional[Decimal] = None):
-        out.append({"severity": severity, "area": area, "title": title, "action": action, "impact": impact})
+    def add(severity: str, area: str, title: str, action: str, impact: Optional[Decimal] = None, items: list = ()):
+        out.append({"severity": severity, "area": area, "title": title, "action": action, "impact": impact, "items": [r["name"] for r in items]})
 
     def names(rows: list, key: str = "name", limit: int = 3) -> str:
         shown = ", ".join(str(r[key]) for r in rows[:limit])
         return shown + (f" и ещё {len(rows) - limit}" if len(rows) > limit else "")
 
     totals, previous = report["totals"], report["previous"]
+    unfinished = report["period"]["days"] < 7 and end > datetime.utcnow()   # день не кончился: «упала» было бы ложной тревогой
     if previous["revenue"]:
         change = percent(totals["revenue"] - previous["revenue"], previous["revenue"])
-        if abs(change) >= 10:
+        if abs(change) >= 10 and not (unfinished and change < 0):
             orders_change = percent(Decimal(totals["orders"] - previous["orders"]), Decimal(previous["orders"]))
             check_change = percent(totals["avg_check"] - previous["avg_check"], previous["avg_check"])
             cause = "числа чеков" if abs(orders_change) >= abs(check_change) else "среднего чека"
@@ -404,12 +429,12 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     negative = [{"name": ingredients[i].name} for i, b in balances.items() if i in ingredients and b.quantity < 0]
     if negative:
         add("critical", "Склад", f"Отрицательный остаток: {names(negative)}",
-            "Проведите недостающие накладные или инвентаризацию: себестоимость сейчас неточная")
+            "Проведите недостающие накладные или инвентаризацию: себестоимость сейчас неточная", items=negative)
     plan = await purchase_plan(db, rid, cfg)
     urgent = [p for p in plan if (p["days_left"] is not None and p["days_left"] < 2) or p["stock"] <= 0]
     if urgent:
         add("critical", "Закупки", f"Закончится за 2 дня или уже закончилось: {names(urgent)}",
-            "Создайте заявки из плана закупок", sum((p["amount"] for p in urgent), ZERO))
+            "Создайте заявки из плана закупок", sum((p["amount"] for p in urgent), ZERO), urgent)
     grown = [p for p in await price_changes(db, rid, start)
              if p["change_percent"] >= float(cfg.price_growth_alert_percent)]
     if grown:
@@ -419,7 +444,7 @@ async def _insights(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSet
     overdue = [s for s in (await supplier_balances(db, rid)).values() if s["overdue"] > 0]
     if overdue:
         add("critical", "Финансы", f"Просрочена оплата поставщикам: {names(overdue)}",
-            "Погасите долг или согласуйте отсрочку", sum((s["overdue"] for s in overdue), ZERO))
+            "Погасите долг или согласуйте отсрочку", sum((s["overdue"] for s in overdue), ZERO), overdue)
 
     late = sum(k["late_items"] for k in report["kitchen"])
     cooked = sum(k["items"] for k in report["kitchen"])

@@ -1,17 +1,17 @@
 """Склад: проведение документов, средневзвешенная себестоимость, списание по техкартам."""
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Iterable, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dish import Dish
 from app.models.operations import (
     DishProduction, Ingredient, PurchaseOrder, RecipeLine, StockBalance, StockDocument,
-    StockMovement, Warehouse,
+    StockDocumentLine, StockMovement, SupplierPrice, Warehouse,
 )
 from app.services.operations.common import ZERO, get_settings, lock_operations, money, qty
 
@@ -146,6 +146,58 @@ class Ledger:
         return amount
 
 
+async def remember_prices(db: AsyncSession, restaurant_id: int, supplier_id: int, prices: dict[int, Decimal],
+                          minimums: Optional[dict[int, Decimal]] = None) -> int:
+    """Обновляет прайс-лист поставщика. Возвращает, сколько цен изменилось."""
+    known = {p.ingredient_id: p for p in (await db.execute(select(SupplierPrice).where(
+        SupplierPrice.supplier_id == supplier_id, SupplierPrice.ingredient_id.in_(prices)))).scalars().all()}
+    now, changed = datetime.utcnow(), 0
+    for ingredient_id, price in prices.items():
+        row = known.get(ingredient_id)
+        if row is None:
+            row = SupplierPrice(restaurant_id=restaurant_id, supplier_id=supplier_id, ingredient_id=ingredient_id,
+                                price=qty(price), min_quantity=ZERO)
+            db.add(row)
+            changed += 1
+        elif row.price != qty(price):
+            row.previous_price, row.price, row.changed_at = row.price, qty(price), now
+            changed += 1
+        row.updated_at = now
+        if minimums and minimums.get(ingredient_id) is not None:
+            row.min_quantity = qty(minimums[ingredient_id])
+    return changed
+
+
+async def expiring(db: AsyncSession, restaurant_id: int, today: date, days: int) -> list[dict]:
+    """
+    Что портится. Кухня берёт сначала старое, поэтому текущий остаток — это последние поступления:
+    идём от свежих партий к старым, пока остаток не разложен.
+    """
+    stock = dict((await db.execute(select(StockBalance.ingredient_id, func.sum(StockBalance.quantity)).where(
+        StockBalance.restaurant_id == restaurant_id).group_by(StockBalance.ingredient_id))).all())
+    dated = select(StockDocumentLine.ingredient_id).join(StockDocument, StockDocument.id == StockDocumentLine.document_id).where(
+        StockDocument.restaurant_id == restaurant_id, StockDocument.status == "POSTED",
+        StockDocumentLine.expires_at.isnot(None), StockDocumentLine.expires_at <= today + timedelta(days=days))
+    rows = (await db.execute(
+        select(StockDocumentLine.ingredient_id, StockDocumentLine.quantity, StockDocumentLine.expires_at, StockDocumentLine.price,
+               Ingredient.name, Ingredient.unit)
+        .join(StockDocument, StockDocument.id == StockDocumentLine.document_id)
+        .join(Ingredient, Ingredient.id == StockDocumentLine.ingredient_id)
+        .where(StockDocument.restaurant_id == restaurant_id, StockDocument.status == "POSTED",
+               StockDocument.doc_type.in_(["RECEIPT", "PRODUCTION"]), StockDocumentLine.ingredient_id.in_(dated))
+        .order_by(StockDocument.posted_at.desc(), StockDocumentLine.id.desc()))).all()
+    left, out = {i: Decimal(q or 0) for i, q in stock.items()}, []
+    for r in rows:
+        take = min(left.get(r.ingredient_id, ZERO), r.quantity)
+        if take <= 0:
+            continue
+        left[r.ingredient_id] -= take
+        if r.expires_at and r.expires_at <= today + timedelta(days=days):
+            out.append({"ingredient_id": r.ingredient_id, "name": r.name, "unit": r.unit, "quantity": qty(take),
+                        "expires_at": r.expires_at, "days_left": (r.expires_at - today).days, "amount": money(take * r.price)})
+    return sorted(out, key=lambda x: (x["expires_at"], x["name"]))
+
+
 async def post_document(db: AsyncSession, doc: StockDocument) -> StockDocument:
     """Проводит черновик: меняет остатки, себестоимость и статус связанной заявки."""
     await lock_operations(db, doc.restaurant_id)
@@ -162,6 +214,7 @@ async def post_document(db: AsyncSession, doc: StockDocument) -> StockDocument:
     if doc.doc_type == "RECEIPT":
         for line in doc.lines:
             total += await ledger.move(doc.warehouse_id, line.ingredient_id, line.quantity, "RECEIPT", line.price, **ref)
+        await remember_prices(db, doc.restaurant_id, doc.supplier_id, {l.ingredient_id: l.price for l in doc.lines if l.price > 0})
     elif doc.doc_type == "SUPPLIER_RETURN":
         for line in doc.lines:
             total -= await ledger.move(doc.warehouse_id, line.ingredient_id, -line.quantity, "SUPPLIER_RETURN",

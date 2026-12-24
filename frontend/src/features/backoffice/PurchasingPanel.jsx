@@ -1,33 +1,40 @@
 import React, { useMemo, useState } from 'react';
 import { backofficeService } from '../../services/backofficeService';
 import { Button, DataTable, Field, Input, LinesEditor, Note, Panel, Select, Switcher, Tag, newLine, useAction, useRemote } from './shared';
+import { ClaimsTable, SupplierAlerts, SupplierCard } from './SupplierCard';
 import { collectLines } from './lines';
-import { formatDateTime, formatMoney, formatNumber } from './format';
+import { formatDateTime, formatMoney, formatNumber, formatPercent } from './format';
 
 const PURCHASE_STATUS = {
   DRAFT: ['Черновик', ''], SENT: ['Отправлена', 'warning'], PARTIAL: ['Принята частично', 'warning'],
   RECEIVED: ['Принята', 'good'], CANCELLED: ['Отменена', '']
 };
-const EMPTY = { name: '', contact_person: '', phone: '', email: '', tax_id: '', payment_terms_days: 0, lead_time_days: 1, notes: '', is_active: true };
+const EMPTY = { name: '', contact_person: '', phone: '', email: '', tax_id: '', address: '', bank_details: '', contract_number: '', contract_until: '', payment_terms_days: 0, lead_time_days: 1, notes: '', is_active: true };
 
 const orderText = (p) => [
   `Заявка №${p.id}`, ...p.lines.map((l, i) => `${i + 1}. ${l.name}: ${formatNumber(l.quantity, 3)} ${l.unit}`),
   p.expected_date ? `Поставка: ${p.expected_date}` : null, p.comment || null
 ].filter(Boolean).join('\n');
 
-export const PurchasingPanel = ({ slug, currency }) => {
+export const PurchasingPanel = ({ slug, currency, restaurantName }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
-  const [view, setView] = useState('plan');
+  const [view, setView] = useState('control');
+  const [cardId, setCardId] = useState(null);
   const [supplier, setSupplier] = useState(null);
   const [draft, setDraft] = useState(null);     // новая заявка
   const [receipt, setReceipt] = useState(null); // приёмка по заявке
   const all = useRemote(async () => {
-    const [suppliers, plan, purchases, ingredients] = await Promise.all([svc.suppliers(), svc.purchasePlan(), svc.purchases(), svc.ingredients()]);
-    return { suppliers, plan, purchases, ingredients };
+    const [suppliers, plan, purchases, ingredients, control, prices] = await Promise.all([
+      svc.suppliers(), svc.purchasePlan(), svc.purchases(), svc.ingredients(), svc.supplierControl(), svc.supplierPrices()]);
+    return { suppliers, plan, purchases, ingredients, control, prices };
   }, [svc]);
   const { busy, note, run } = useAction(all.reload);
   const money = (v) => formatMoney(v, currency);
-  const { suppliers = [], plan = [], purchases = [], ingredients = [] } = all.data || {};
+  const { suppliers = [], plan = [], purchases = [], ingredients = [], prices = [], control = { alerts: [], claims: [], scores: [] } } = all.data || {};
+  const card = suppliers.find((s) => s.id === cardId);
+  const score = (id) => control.scores.find((s) => s.supplier_id === id);
+  const openCard = (id) => { setSupplier(null); setCardId(id); setView('suppliers'); };
+  const openClaims = control.claims.filter((c) => c.status !== 'CLOSED').length;
   const raw = ingredients.filter((i) => i.is_active && i.kind === 'raw');
 
   const planGroups = Object.values(plan.reduce((acc, p) => {
@@ -44,9 +51,35 @@ export const PurchasingPanel = ({ slug, currency }) => {
 
   return (
     <div className="bo">
-      <Switcher value={view} onChange={setView} items={[
-        { id: 'plan', label: `Что закупить${plan.length ? ` (${plan.length})` : ''}` }, { id: 'orders', label: 'Заявки' }, { id: 'suppliers', label: 'Поставщики' }]} />
+      <Switcher value={view} onChange={(v) => { setView(v); setCardId(null); setSupplier(null); }} items={[
+        { id: 'control', label: `Контроль${control.alerts.length ? ` (${control.alerts.length})` : ''}` },
+        { id: 'plan', label: `Что закупить${plan.length ? ` (${plan.length})` : ''}` }, { id: 'orders', label: 'Заявки' }, { id: 'suppliers', label: 'Поставщики' }, { id: 'prices', label: 'Сравнить цены' }]} />
       <Note error={all.error} note={note} />
+
+      {view === 'control' && all.data && <>
+        <Panel title={control.alerts.length ? `Требует внимания: ${control.alerts.length}` : 'Требует внимания'}>
+          {control.alerts.length ? <SupplierAlerts rows={control.alerts} onOpen={openCard} /> : <p className="bo-hint">Поставки, оплаты и договоры в порядке.</p>}
+        </Panel>
+        <Panel title={`Рекламации${openClaims ? `, открытых ${openClaims}` : ''}`}>
+          <ClaimsTable rows={control.claims} svc={svc} run={run} busy={busy} currency={currency} withSupplier />
+        </Panel>
+      </>}
+
+      {view === 'prices' && (
+        <Panel title="Цены поставщиков рядом">
+          <p className="bo-hint" style={{ marginBottom: 10 }}>Самое дешёвое предложение по каждому товару отмечено. Цены обновляются из накладных и прайс-листов.</p>
+          <DataTable rows={prices} empty="Цены появятся после первой накладной или загрузки прайса в карточке поставщика" onRow={(p) => openCard(p.supplier_id)} columns={[
+            { title: 'Товар', render: (p) => p.name }, { title: 'Поставщик', render: (p) => p.supplier },
+            { title: 'Цена', num: true, render: (p) => {
+              const offers = prices.filter((x) => x.ingredient_id === p.ingredient_id);
+              const text = `${money(p.price)} за ${p.unit}`;
+              return offers.length > 1 && offers.every((x) => Number(x.price) >= Number(p.price)) ? <Tag tone="good">{text}, дешевле всех</Tag> : text;
+            } },
+            { title: 'Изменение', num: true, render: (p) => (p.change_percent ? `${p.change_percent > 0 ? '+' : ''}${formatPercent(p.change_percent)}` : '—') },
+            { title: 'Обновлено', render: (p) => formatDateTime(p.updated_at) }
+          ]} />
+        </Panel>
+      )}
 
       {view === 'plan' && <>
         <p className="bo-hint">Расчёт по расходу за 14 дней, сроку поставки, минимальному остатку и уже отправленным заявкам.</p>
@@ -59,7 +92,8 @@ export const PurchasingPanel = ({ slug, currency }) => {
               { title: 'Расход в день', num: true, render: (r) => formatNumber(r.daily_usage, 3) },
               { title: 'Хватит на', num: true, render: (r) => (r.days_left === null ? '—' : <Tag tone={r.days_left < 2 ? 'critical' : 'warning'}>{formatNumber(r.days_left, 1)} дн.</Tag>) },
               { title: 'Заказать', num: true, render: (r) => `${formatNumber(r.suggested, 3)} ${r.unit}` },
-              { title: 'Примерно', num: true, render: (r) => money(r.amount) }
+              { title: 'Примерно', num: true, render: (r) => money(r.amount) },
+              { title: 'Дешевле у', render: (r) => (r.cheaper ? <Tag tone="good">{r.cheaper.supplier}: {money(r.cheaper.price)}, экономия {money(r.cheaper.saving)}</Tag> : '—') }
             ]} />
           </Panel>
         ))}
@@ -90,9 +124,9 @@ export const PurchasingPanel = ({ slug, currency }) => {
         {receipt && (
           <Panel title={`Приёмка по заявке №${receipt.order.id}, ${receipt.order.supplier}`} actions={<Button onClick={() => setReceipt(null)}>Закрыть</Button>}>
             <div className="bo" style={{ gap: 12 }}>
-              <p className="bo-hint">Введите количество и цену из накладной. После проведения товар появится на складе.</p>
+              <p className="bo-hint">Введите количество и цену из накладной. Брак запишите отдельно: на склад и в долг он не попадёт, а поставщику уйдёт рекламация.</p>
               <Field label="Номер накладной"><Input value={receipt.number} onChange={(v) => setReceipt({ ...receipt, number: v })} /></Field>
-              <LinesEditor withPrice ingredients={raw} lines={receipt.lines} onChange={(lines) => setReceipt({ ...receipt, lines })} quantityLabel="Принято" />
+              <LinesEditor withPrice withExpiry withDefect ingredients={raw} lines={receipt.lines} onChange={(lines) => setReceipt({ ...receipt, lines })} quantityLabel="Принято" />
               <div><Button kind="primary" disabled={busy} onClick={async () => {
                 const ok = await run(async () => svc.createDocument({
                   doc_type: 'RECEIPT', supplier_id: receipt.order.supplier_id, purchase_order_id: receipt.order.id,
@@ -126,13 +160,16 @@ export const PurchasingPanel = ({ slug, currency }) => {
       </>}
 
       {view === 'suppliers' && <>
+        {card && !supplier && <SupplierCard key={card.id} svc={svc} supplier={card} restaurant={restaurantName} purchases={purchases} ingredients={ingredients} currency={currency}
+          onEdit={() => setSupplier(card)} onClose={() => setCardId(null)} onChanged={all.reload} />}
         {supplier ? (
           <Panel title={supplier.id ? supplier.name : 'Новый поставщик'} actions={<Button onClick={() => setSupplier(null)}>Закрыть</Button>}>
             <div className="bo" style={{ gap: 12 }}>
               <div className="bo-row">
-                {[['name', 'Название'], ['contact_person', 'Контактное лицо'], ['phone', 'Телефон'], ['email', 'Почта'], ['tax_id', 'ИНН']].map(([k, label]) => (
+                {[['name', 'Название'], ['contact_person', 'Контактное лицо'], ['phone', 'Телефон с кодом страны'], ['email', 'Почта'], ['address', 'Адрес'], ['tax_id', 'ИНН'], ['bank_details', 'Банковские реквизиты'], ['contract_number', 'Номер договора']].map(([k, label]) => (
                   <Field key={k} label={label}><Input value={supplier[k]} onChange={(v) => setSupplier({ ...supplier, [k]: v })} /></Field>
                 ))}
+                <Field label="Договор действует до"><Input type="date" value={supplier.contract_until} onChange={(v) => setSupplier({ ...supplier, contract_until: v })} /></Field>
                 <Field label="Отсрочка платежа, дней"><Input type="number" min="0" value={supplier.payment_terms_days} onChange={(v) => setSupplier({ ...supplier, payment_terms_days: v })} /></Field>
                 <Field label="Срок поставки, дней"><Input type="number" min="0" value={supplier.lead_time_days} onChange={(v) => setSupplier({ ...supplier, lead_time_days: v })} /></Field>
               </div>
@@ -146,16 +183,16 @@ export const PurchasingPanel = ({ slug, currency }) => {
               }}>Сохранить</Button></div>
             </div>
           </Panel>
-        ) : <div><Button kind="primary" onClick={() => setSupplier({ ...EMPTY })}>Добавить поставщика</Button></div>}
-        <Panel title="Поставщики и расчёты">
-          <DataTable rows={suppliers} empty="Добавьте первого поставщика" onRow={setSupplier} isOff={(s) => !s.is_active} columns={[
+        ) : !card && <div><Button kind="primary" onClick={() => setSupplier({ ...EMPTY })}>Добавить поставщика</Button></div>}
+        {!card && <Panel title="Поставщики и расчёты">
+          <DataTable rows={suppliers} empty="Добавьте первого поставщика" onRow={(s) => openCard(s.id)} isOff={(s) => !s.is_active} columns={[
             { title: 'Поставщик', render: (s) => s.name }, { title: 'Телефон', render: (s) => s.phone || '—' },
-            { title: 'Отсрочка', num: true, render: (s) => `${s.payment_terms_days} дн.` },
+            { title: 'В срок', num: true, render: (s) => formatPercent(score(s.id)?.on_time_percent) }, { title: 'Брак', num: true, render: (s) => formatPercent(score(s.id)?.defect_percent) },
             { title: 'Поставлено', num: true, render: (s) => money(s.received) }, { title: 'Оплачено', num: true, render: (s) => money(s.paid) },
             { title: 'Долг', num: true, render: (s) => money(s.debt) },
             { title: 'Просрочено', num: true, render: (s) => (s.overdue > 0 ? <Tag tone="critical">{money(s.overdue)}</Tag> : '—') }
           ]} />
-        </Panel>
+        </Panel>}
       </>}
     </div>
   );

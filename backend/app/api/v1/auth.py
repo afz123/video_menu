@@ -338,6 +338,7 @@ async def list_staff_members(
     if not rest:
         raise HTTPException(status_code=404, detail="Заведение не найдено")
     check_restaurant_access(current_admin, rest.id)
+    check_permission(current_admin, "manage_staff")
 
     res = await db.execute(select(AdminUser).where(AdminUser.restaurant_id == rest.id))
     users = res.scalars().all()

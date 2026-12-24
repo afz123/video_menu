@@ -9,12 +9,14 @@ import {
   Move, Image as ImageIcon
 } from 'lucide-react';
 import { InteractiveFloorPlan } from '../kiosk/InteractiveFloorPlan';
+import { toISODate } from '../backoffice/format';
 import { LuxuryDatePicker } from '../../components/ui/LuxuryDatePicker';
 
 export const ReservationManager = ({ restaurantSlug }) => {
   const [activeView, setActiveView] = useState('floor_editor'); // 'floor_editor' | 'reservations' | 'tables_and_zones'
   const [reservations, setReservations] = useState([]);
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [selectedDate, setSelectedDate] = useState(() => toISODate(new Date()));
+  const [allUpcoming, setAllUpcoming] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -58,8 +60,9 @@ export const ReservationManager = ({ restaurantSlug }) => {
     try {
       const data = await menuService.getAdminReservations(
         restaurantSlug,
-        selectedDate,
-        statusFilter === 'ALL' ? null : statusFilter
+        allUpcoming ? null : selectedDate,
+        statusFilter === 'ALL' ? null : statusFilter,
+        allUpcoming ? toISODate(new Date()) : null
       );
       setReservations(data || []);
     } catch (err) {
@@ -67,13 +70,13 @@ export const ReservationManager = ({ restaurantSlug }) => {
     } finally {
       if (!isSilent) setIsLoading(false);
     }
-  }, [restaurantSlug, selectedDate, statusFilter]);
+  }, [restaurantSlug, selectedDate, statusFilter, allUpcoming]);
 
   // 2. Load Zones and Tables
   const loadZonesAndTables = useCallback(async () => {
     setIsLoadingZones(true);
     try {
-      const data = await menuService.getReservationZones(restaurantSlug);
+      const data = await menuService.getAdminZones(restaurantSlug);
       setZones(data || []);
       if (data && data.length > 0) {
         setEditorSelectedZoneId((prev) => prev || data[0].id);
@@ -102,10 +105,22 @@ export const ReservationManager = ({ restaurantSlug }) => {
   const handleUpdateStatus = async (id, newStatus) => {
     setActionLoadingId(id);
     try {
-      await menuService.updateReservationStatus(id, newStatus);
+      await menuService.updateReservation(id, { status: newStatus });
       await loadReservations(true);
     } catch (err) {
       alert('Ошибка обновления статуса брони: ' + (err.message || 'Ошибка'));
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleAssignTable = async (id, tableId) => {
+    setActionLoadingId(id);
+    try {
+      await menuService.updateReservation(id, { table_id: Number(tableId) });
+      await loadReservations(true);
+    } catch (err) {
+      alert('Стол не назначен: ' + err.message);
     } finally {
       setActionLoadingId(null);
     }
@@ -604,14 +619,30 @@ export const ReservationManager = ({ restaurantSlug }) => {
                   <span>Диспетчер Зала & Бронирования</span>
                 </div>
                 <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', color: '#fff', margin: '4px 0 0' }}>
-                  Журнал резервов на {selectedDate}
+                  {allUpcoming ? 'Все предстоящие брони' : `Журнал резервов на ${selectedDate}`}
                 </h2>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setAllUpcoming((v) => !v)}
+                  aria-pressed={allUpcoming}
+                  style={{
+                    background: allUpcoming ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.06)',
+                    border: '1px solid rgba(212, 175, 55, 0.25)',
+                    color: allUpcoming ? '#000' : 'var(--accent-gold)',
+                    borderRadius: '10px',
+                    padding: '8px 14px',
+                    fontSize: '13px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Все предстоящие
+                </button>
                 <LuxuryDatePicker
                   value={selectedDate}
-                  onChange={(d) => setSelectedDate(d)}
+                  onChange={(d) => { setSelectedDate(d); setAllUpcoming(false); }}
                   compact={true}
                   minDate={null}
                 />
@@ -746,7 +777,7 @@ export const ReservationManager = ({ restaurantSlug }) => {
                             {item.booking_code}
                           </div>
                           <div style={{ fontSize: '14px', fontWeight: '700', color: '#fff', marginTop: '2px' }}>
-                            {item.start_time} — {item.end_time}
+                            {allUpcoming ? `${item.reservation_date.split('-').reverse().slice(0, 2).join('.')}, ` : ''}{item.start_time} — {item.end_time}
                           </div>
                           <div style={{ fontSize: '10px', color: 'var(--text-dim)', marginTop: '2px' }}>
                             {item.source === 'KIOSK_STREET' ? '🖥️ Уличный киоск' : '📱 Меню гостя'}
@@ -788,7 +819,20 @@ export const ReservationManager = ({ restaurantSlug }) => {
                               )}
                             </div>
                           ) : (
-                            <span style={{ color: 'var(--text-muted)' }}>Автоподбор</span>
+                            <span style={{ color: '#fbbf24' }}>Стол не назначен</span>
+                          )}
+                          {['PENDING', 'CONFIRMED', 'SEATED'].includes(item.status) && (
+                            <select
+                              value=""
+                              aria-label="Сменить стол"
+                              disabled={actionLoadingId === item.id}
+                              onChange={(e) => handleAssignTable(item.id, e.target.value)}
+                              style={{ marginTop: '6px', maxWidth: '140px', background: '#121216', color: '#fff', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '8px', padding: '4px 6px', fontSize: '12px' }}
+                            >
+                              <option value="">Сменить стол</option>
+                              {zones.flatMap((z) => (z.tables || []).filter((t) => t.is_active && t.max_capacity >= item.guests_count)
+                                .map((t) => <option key={t.id} value={t.id}>{`№${t.table_number}, ${z.name}`}</option>))}
+                            </select>
                           )}
                         </td>
 
@@ -924,6 +968,23 @@ export const ReservationManager = ({ restaurantSlug }) => {
                                   }}
                                 >
                                   <UserX size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === item.id}
+                                  onClick={() => window.confirm('Отменить бронь? Стол освободится.') && handleUpdateStatus(item.id, 'CANCELLED')}
+                                  title="Гость отменил бронь"
+                                  aria-label="Гость отменил бронь"
+                                  style={{
+                                    background: 'rgba(239, 68, 68, 0.12)',
+                                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                                    color: '#ef4444',
+                                    borderRadius: '8px',
+                                    padding: '6px 10px',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  <Ban size={14} />
                                 </button>
                               </>
                             )}

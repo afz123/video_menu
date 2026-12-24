@@ -1,10 +1,15 @@
+from datetime import date, timedelta
 import pytest
 from httpx import AsyncClient
+
+# Бронь в прошлом сервер не принимает, поэтому даты считаются от сегодняшнего дня
+VISIT = (date.today() + timedelta(days=30)).isoformat()
+
 
 @pytest.mark.asyncio
 async def test_get_reservation_slots(client: AsyncClient):
     """Check that slots endpoint returns 30-minute intervals and active zones."""
-    response = await client.get("/api/v1/reservations/slots?restaurant_slug=asr-royale&date=2026-11-20&guests=2")
+    response = await client.get(f"/api/v1/reservations/slots?restaurant_slug=asr-royale&date={VISIT}&guests=2")
     assert response.status_code == 200
     data = response.json()
     assert "slots" in data
@@ -22,13 +27,13 @@ async def test_get_reservation_slots(client: AsyncClient):
 async def test_get_slots_duration_scaling(client: AsyncClient):
     """Test that party sizes scale turnover duration (1-2: 90m, 3-5: 120m, 6+: 180m)."""
     # 4 guests -> 120 mins
-    res_4 = await client.get("/api/v1/reservations/slots?restaurant_slug=asr-royale&date=2026-11-20&guests=4")
+    res_4 = await client.get(f"/api/v1/reservations/slots?restaurant_slug=asr-royale&date={VISIT}&guests=4")
     assert res_4.status_code == 200
     assert res_4.json()["slots"][0]["duration_minutes"] == 120
     assert res_4.json()["slots"][0]["end_time"] == "13:00"
 
     # 8 guests -> 180 mins
-    res_8 = await client.get("/api/v1/reservations/slots?restaurant_slug=asr-royale&date=2026-11-20&guests=8")
+    res_8 = await client.get(f"/api/v1/reservations/slots?restaurant_slug=asr-royale&date={VISIT}&guests=8")
     assert res_8.status_code == 200
     assert res_8.json()["slots"][0]["duration_minutes"] == 180
     assert res_8.json()["slots"][0]["end_time"] == "14:00"
@@ -39,7 +44,7 @@ async def test_create_and_manage_reservation_lifecycle(client: AsyncClient, admi
     """Full booking lifecycle: create booking, check in admin list, update status to CONFIRMED and SEATED."""
     payload = {
         "restaurant_slug": "asr-royale",
-        "reservation_date": "2026-11-20",
+        "reservation_date": VISIT,
         "start_time": "19:00",
         "guests_count": 2,
         "guest_name": "Фарход Каримов",
@@ -61,7 +66,7 @@ async def test_create_and_manage_reservation_lifecycle(client: AsyncClient, admi
 
     # 2. Check in admin list
     admin_res = await client.get(
-        "/api/v1/reservations/admin/list?restaurant_slug=asr-royale&date=2026-11-20",
+        f"/api/v1/reservations/admin/list?restaurant_slug=asr-royale&date={VISIT}",
         headers=admin_headers
     )
     assert admin_res.status_code == 200

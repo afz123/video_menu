@@ -8,9 +8,13 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
 import jwt
-from fastapi import HTTPException, Security, Request, status
+from fastapi import Depends, HTTPException, Security, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import DEV_ENVIRONMENTS, settings
+from app.core.database import get_db
+from app.models.admin_user import AdminUser
 
 logger = logging.getLogger("video_menu.security")
 
@@ -248,7 +252,8 @@ def check_restaurant_access(admin: Any, restaurant_id: int):
 
 async def get_current_admin(
     request: Request,
-    auth_creds: Optional[HTTPAuthorizationCredentials] = Security(security_bearer)
+    auth_creds: Optional[HTTPAuthorizationCredentials] = Security(security_bearer),
+    db: AsyncSession = Depends(get_db)
 ) -> AdminSession:
     # Tokens accepted strictly via Authorization: Bearer or X-Admin-Token header
     token = None
@@ -270,4 +275,12 @@ async def get_current_admin(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Сессия администратора не найдена или истекла"
         )
+    if session.role != "superadmin" and session.username:
+        # Токен живёт 30 дней, поэтому увольнение и смена прав должны действовать сразу
+        user = (await db.execute(select(AdminUser.is_active, AdminUser.role, AdminUser.permissions).where(
+            AdminUser.username == session.username))).first()
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Учётная запись отключена")
+        session.role = user.role
+        session.permissions = user.permissions or session.permissions
     return session

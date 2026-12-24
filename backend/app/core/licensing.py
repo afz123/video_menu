@@ -13,8 +13,11 @@ class ModuleAccess:
     INVENTORY = "inventory"
     FINANCE = "finance"
     ANALYTICS = "analytics"
+    STAFF = "staff"
+    LOYALTY = "loyalty"
+    DELIVERY = "delivery"
 
-# Модули учёта (pos, inventory, finance, analytics) платные и включаются только явно,
+# Модули учёта (pos, inventory, finance, analytics, staff, loyalty, delivery) платные и включаются только явно,
 # поэтому в набор по умолчанию не входят.
 DEFAULT_MODULES = [
     ModuleAccess.MENU,
@@ -37,8 +40,16 @@ MODULE_TITLES = {
     ModuleAccess.POS: "Касса и счета",
     ModuleAccess.INVENTORY: "Склад, закупки и техкарты",
     ModuleAccess.FINANCE: "Финансы",
-    ModuleAccess.ANALYTICS: "Аналитика"
+    ModuleAccess.ANALYTICS: "Аналитика",
+    ModuleAccess.STAFF: "Персонал: график и зарплата",
+    ModuleAccess.LOYALTY: "Гости и бонусы",
+    ModuleAccess.DELIVERY: "Доставка и самовывоз"
 }
+
+def module_enabled(restaurant: Restaurant, module: str) -> bool:
+    modules = restaurant.enabled_modules if restaurant.enabled_modules is not None else DEFAULT_MODULES
+    return module == ModuleAccess.MENU or module in modules
+
 
 def require_module(restaurant: Restaurant, module_name: str):
     """

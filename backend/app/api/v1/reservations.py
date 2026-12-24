@@ -8,12 +8,14 @@ from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
-from app.core.security import get_current_admin, check_restaurant_access
+from app.core.security import get_current_admin, check_permission, check_restaurant_access
 from app.models.restaurant import Restaurant
 from app.models.reservation import TableReservation, DiningTable, TableZone
 from app.services.reservation_service import ReservationService
 from app.services.telegram_service import TelegramService
-from app.core.licensing import require_module, ModuleAccess
+from app.core.licensing import module_enabled, require_module, ModuleAccess
+from app.services.operations.common import lock_operations, restaurant_now
+from app.services.operations.guests import remember
 
 logger = logging.getLogger("video_menu.reservations")
 
@@ -50,12 +52,29 @@ async def get_zones_and_tables(
     для интерактивного выбора или отображения карты зала.
     """
     restaurant = await get_restaurant_by_slug(restaurant_slug, db)
+    return await zones_json(db, restaurant, only_active=True)
+
+
+@router.get("/admin/zones")
+async def admin_zones(
+    restaurant_slug: str,
+    current_admin=Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Залы и столы для редактора, вместе с отключёнными: иначе их нельзя включить обратно."""
+    restaurant = await get_restaurant_by_slug(restaurant_slug, db)
+    check_restaurant_access(current_admin, restaurant.id)
+    return await zones_json(db, restaurant, only_active=False)
+
+
+async def zones_json(db: AsyncSession, restaurant: Restaurant, only_active: bool) -> list:
     require_module(restaurant, ModuleAccess.RESERVATIONS)
-    
+
     query = select(TableZone).where(
-        TableZone.restaurant_id == restaurant.id,
-        TableZone.is_active == True
+        TableZone.restaurant_id == restaurant.id
     ).order_by(TableZone.display_order.asc()).options(selectinload(TableZone.tables))
+    if only_active:
+        query = query.where(TableZone.is_active == True)
     
     res = await db.execute(query)
     zones = res.scalars().all()
@@ -83,7 +102,7 @@ async def get_zones_and_tables(
                     "features": t.features or [],
                     "is_active": t.is_active
                 }
-                for t in z.tables if t.is_active
+                for t in z.tables if t.is_active or not only_active
             ]
         }
         for z in zones
@@ -119,7 +138,9 @@ async def get_slots(
     slots = await ReservationService.get_available_slots(
         db, restaurant.id, date, guests, zone_id,
         enable_pacing=enable_pacing,
-        max_pacing_tables=max_pacing_tables
+        max_pacing_tables=max_pacing_tables,
+        now=await restaurant_now(db, restaurant.id),
+        hours=((restaurant.theme_config or {}).get("contact_info") or {}).get("hours")
     )
 
     # Список доступных зон с фото и столами для интерактивного плана
@@ -196,6 +217,9 @@ async def create_reservation(
     except ValueError:
         raise HTTPException(status_code=400, detail="Некорректный формат даты или времени")
 
+    if f"{date_str} {start_time}" < (await restaurant_now(db, restaurant.id)).strftime("%Y-%m-%d %H:%M"):
+        raise HTTPException(status_code=400, detail="Это время уже прошло. Выберите другое.")
+
     guests_count = int(payload.get("guests_count", 2))
     turnover_minutes = ReservationService.get_turnover_duration(guests_count)
     end_time = (start_dt + timedelta(minutes=turnover_minutes)).strftime("%H:%M")
@@ -231,6 +255,10 @@ async def create_reservation(
                 preferred_table_id=None
             )
 
+        if not assigned_table:
+            # Бронь без стола гость принял бы за подтверждённую
+            raise HTTPException(status_code=409, detail="На это время свободных столов уже нет. Выберите другое время.")
+
         code = ReservationService.generate_booking_code()
 
         reservation = TableReservation(
@@ -251,6 +279,9 @@ async def create_reservation(
             status="PENDING"
         )
         db.add(reservation)
+        if module_enabled(restaurant, ModuleAccess.LOYALTY):
+            await lock_operations(db, restaurant.id)
+            await remember(db, restaurant.id, guest_phone, guest_name)
         await db.commit()
         await db.refresh(reservation)
 
@@ -300,6 +331,7 @@ async def create_reservation(
 async def admin_list_reservations(
     restaurant_slug: str,
     date: Optional[str] = None,
+    date_from: Optional[str] = None,
     status: Optional[str] = None,
     current_admin=Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
@@ -314,10 +346,12 @@ async def admin_list_reservations(
     query = select(TableReservation).where(TableReservation.restaurant_id == restaurant.id)
     if date:
         query = query.where(TableReservation.reservation_date == date)
+    if date_from:
+        query = query.where(TableReservation.reservation_date >= date_from)
     if status and status != "ALL":
         query = query.where(TableReservation.status == status)
 
-    query = query.order_by(TableReservation.start_time.asc())
+    query = query.order_by(TableReservation.reservation_date.asc(), TableReservation.start_time.asc())
     res = await db.execute(query)
     items = res.scalars().all()
 
@@ -370,6 +404,7 @@ async def update_reservation_status(
         raise HTTPException(status_code=404, detail="Бронь не найдена")
 
     check_restaurant_access(current_admin, bk.restaurant_id)
+    check_permission(current_admin, "manage_reservations")
 
     new_status = payload.get("status")
     allowed_statuses = ["PENDING", "CONFIRMED", "SEATED", "COMPLETED", "CANCELLED", "NO_SHOW"]
@@ -378,9 +413,18 @@ async def update_reservation_status(
             raise HTTPException(status_code=400, detail=f"Недопустимый статус: {new_status}")
         bk.status = new_status
 
-    if "table_id" in payload:
-        bk.table_id = payload["table_id"]
-    if "admin_notes" in payload:
+    if payload.get("table_id") is not None:
+        table = await db.get(DiningTable, payload["table_id"])
+        if not table or table.restaurant_id != bk.restaurant_id:
+            raise HTTPException(status_code=404, detail="Стол не найден")
+        busy = (await db.execute(select(TableReservation.start_time, TableReservation.end_time).where(
+            TableReservation.table_id == table.id, TableReservation.id != bk.id,
+            TableReservation.reservation_date == bk.reservation_date,
+            TableReservation.status.in_(["PENDING", "CONFIRMED", "SEATED"])))).all()
+        if any(ReservationService.overlaps((bk.start_time, bk.end_time), (b.start_time, b.end_time)) for b in busy):
+            raise HTTPException(status_code=409, detail=f"Стол {table.table_number} в это время занят другой бронью")
+        bk.table_id, bk.zone_id = table.id, table.zone_id
+    if payload.get("admin_notes") is not None:
         bk.admin_notes = payload["admin_notes"]
 
     await db.commit()
@@ -411,6 +455,7 @@ async def create_zone(
     
     restaurant = await get_restaurant_by_slug(slug, db)
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_reservations")
 
     name = (payload.get("name") or "").strip()
     if not name:
@@ -455,6 +500,7 @@ async def update_zone(
         raise HTTPException(status_code=404, detail="Зона не найдена")
 
     check_restaurant_access(current_admin, zone.restaurant_id)
+    check_permission(current_admin, "manage_reservations")
 
     if "name" in payload and payload["name"].strip():
         zone.name = payload["name"].strip()
@@ -497,6 +543,7 @@ async def delete_zone(
         raise HTTPException(status_code=404, detail="Зона не найдена")
 
     check_restaurant_access(current_admin, zone.restaurant_id)
+    check_permission(current_admin, "manage_reservations")
 
     await db.delete(zone)
     await db.commit()
@@ -516,6 +563,7 @@ async def create_table(
     
     restaurant = await get_restaurant_by_slug(slug, db)
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_reservations")
 
     table_number = str(payload.get("table_number") or "").strip()
     if not table_number:
@@ -577,6 +625,7 @@ async def update_table(
         raise HTTPException(status_code=404, detail="Стол не найден")
 
     check_restaurant_access(current_admin, table.restaurant_id)
+    check_permission(current_admin, "manage_reservations")
 
     if "table_number" in payload and str(payload["table_number"]).strip():
         table.table_number = str(payload["table_number"]).strip()
@@ -631,6 +680,7 @@ async def delete_table(
         raise HTTPException(status_code=404, detail="Стол не найден")
 
     check_restaurant_access(current_admin, table.restaurant_id)
+    check_permission(current_admin, "manage_reservations")
 
     await db.delete(table)
     await db.commit()

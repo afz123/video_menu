@@ -138,7 +138,12 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_purchasing_tab', label: 'Вкладка «Закупки»', desc: 'Поставщики, план закупок и заявки' },
         { key: 'show_inventory_tab', label: 'Вкладка «Склад»', desc: 'Остатки, накладные, списания и инвентаризация' },
         { key: 'show_recipes_tab', label: 'Вкладка «Техкарты»', desc: 'Состав, себестоимость и цех каждого блюда' },
-        { key: 'show_finance_tab', label: 'Вкладка «Финансы»', desc: 'Счета, расходы, прибыль и долги поставщикам' }
+        { key: 'show_finance_tab', label: 'Вкладка «Финансы»', desc: 'Счета, расходы, прибыль и долги поставщикам' },
+        { key: 'show_overview_tab', label: 'Вкладка «Обзор»', desc: 'Отчёт по каждому модулю и список срочных дел' },
+        { key: 'show_telegram_reports', label: 'Отчёты в Telegram', desc: 'Настройка ежедневных отчётов и срочных оповещений в «Обзоре»' },
+        { key: 'show_team_tab', label: 'Вкладка «График и зарплата»', desc: 'Смены, табель, премии, выплаты и чаевые' },
+        { key: 'show_guests_tab', label: 'Вкладка «Гости и бонусы»', desc: 'База гостей и правила бонусов' },
+        { key: 'show_delivery_tab', label: 'Вкладка «Доставка»', desc: 'Заказы на доставку и самовывоз' }
       ]
     },
     {
@@ -226,6 +231,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         },
         { key: 'show_live_status_tracker', label: 'Живой трекер статуса заказа', desc: 'Индикатор: Принят -> Готовится -> Подача' },
         { key: 'show_split_bill', label: 'Калькулятор разделения счета (Split-Bill)', desc: 'Разделение суммы между гостями на 1–6 персон' },
+        { key: 'show_delivery_btn', label: 'Доставка и самовывоз в корзине', desc: 'Гость оформляет заказ без стола. Нужны модули доставки и кассы' },
         { key: 'show_smart_item_split', label: 'Умный расчет «Кто что ел + Общий стол»', desc: 'Позволяет отметить личные блюда и разделить общие позиции' },
       ]
     },
@@ -286,7 +292,11 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
           key: 'notify_waiter_on_ready', 
           label: 'Пуш официанту «Блюдо готово на раздаче»', 
           desc: 'Отправляет сигнал и сообщение в Telegram официанту в ту же секунду, когда повар нажал кнопку «Готово».' 
-        }
+        },
+        { key: 'show_recipe_btn', label: 'Техкарта в заказе', desc: 'Повар открывает состав и технологию блюда. Нужен модуль склада' },
+        { key: 'show_stop_btn', label: 'Стоп-лист с экрана кухни', desc: 'Повар снимает блюдо с продажи сам. Нужно право на стоп-лист' },
+        { key: 'show_board_btn', label: 'Сводка кухни', desc: 'Что заготовить, что использовать первым, чего не хватит и что везут' },
+        { key: 'show_summary', label: 'Строка «Готовить»', desc: 'Сколько всего порций каждого блюда ждут кухню' }
       ]
     }
   ];

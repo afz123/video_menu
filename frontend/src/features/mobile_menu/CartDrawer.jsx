@@ -4,7 +4,9 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useUI } from '../../context/UIConfigContext';
 import { useModules, MODULES } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
+import { OrderStatusTracker } from './OrderStatusTracker';
 import { X, Trash2, Plus, Minus, Send, CheckCircle2, QrCode, Sparkles, RefreshCw, Users, Heart } from 'lucide-react';
+import { DeliveryCheckout, DeliveryStatus, DeliverySwitch, useDelivery } from './DeliveryCheckout';
 import { SmartBillSplitModal } from './SmartBillSplitModal';
 
 const COURSES_OPTIONS = [
@@ -37,13 +39,20 @@ export const CartDrawer = ({
   const coursesEnabled = ui?.kitchen_pacing?.enable_courses_system !== false;
   const [table, setTable] = useState(tableNumber || '');
   const [isEditingTable, setIsEditingTable] = useState(false);
-  const isTableFromQr = Boolean(table);
+  // Именно номер из ссылки: по введённому тексту поле закрывалось бы после первой цифры
+  const isTableFromQr = Boolean(tableNumber);
+  // Гость с подписанным QR уже сидит за столом, доставка ему не нужна
+  const canDeliver = hasModule(MODULES.DELIVERY) && hasModule(MODULES.POS) && cartUI.show_delivery_btn !== false
+    && !cartUI.wishlist_only_mode && !tableSignature;
+  const delivery = useDelivery(restaurantSlug, canDeliver);
+  const [orderKind, setOrderKind] = useState('HALL'); // HALL | DELIVERY | PICKUP
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSentSuccess, setOrderSentSuccess] = useState(false);
+  const [sentAsRepeat, setSentAsRepeat] = useState(false);
   const [showWaiterScreen, setShowWaiterScreen] = useState(false);
 
   const [splitCount, setSplitCount] = useState(1);
-  const [tipPercent, setTipPercent] = useState(10);
+  const [tipPercent, setTipPercent] = useState(0); // чаевые добровольные: гость выбирает сам
   const [isSmartSplitOpen, setIsSmartSplitOpen] = useState(false);
   const [, forceUpdate] = useState(0);
 
@@ -90,13 +99,17 @@ export const CartDrawer = ({
       const orderComment = isRepeatOrder
         ? `🔁 ДОЗАКАЗ блюд к столу №${table.trim()}`
         : 'Заказ блюд через интерактивное мобильное меню';
+      // Разделение видит официант: иначе гостям пришлось бы объяснять его ещё раз
+      const splitComment = canFinance && cartUI.show_split_bill !== false && splitCount > 1
+        ? `. Разделить счёт на ${splitCount} чел.`
+        : '';
 
       await menuService.createServiceRequest(restaurantSlug, {
         table_number: table.trim(),
         table_token: tableSignature || undefined,
         guest_session_id: guestSessionId || undefined,
         request_type: isRepeatOrder ? 'repeat_order' : 'order',
-        guest_comment: orderComment,
+        guest_comment: orderComment + splitComment,
         tip_percent: (canFinance && cartUI.show_tip_tiers !== false) ? tipPercent : undefined,
         tip_amount: (canFinance && cartUI.show_tip_tiers !== false) ? tipAmount : undefined,
         cart_items: cartItems.map((item) => ({
@@ -116,6 +129,7 @@ export const CartDrawer = ({
         sessionStorage.setItem('guest_ordered_' + (restaurantSlug || 'menu'), 'true');
       }
 
+      setSentAsRepeat(isRepeatOrder);
       setOrderSentSuccess(true);
       onClearCart();
     } catch (err) {
@@ -273,6 +287,7 @@ export const CartDrawer = ({
           boxShadow: '0 -10px 40px rgba(0, 0, 0, 0.9)',
           animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
           maxHeight: '92vh',
+          overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column'
         }}
@@ -338,32 +353,14 @@ export const CartDrawer = ({
               <CheckCircle2 size={36} />
             </div>
             <h3 style={{ fontSize: '20px', color: '#fff', marginBottom: '8px' }}>
-              {isRepeatOrder ? 'Дозаказ отправлен на кухню!' : 'Заказ отправлен!'}
+              {sentAsRepeat ? 'Дозаказ отправлен на кухню!' : 'Заказ отправлен!'}
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '20px' }}>
               Официант уже спешит к столу <strong style={{ color: 'var(--accent-gold)' }}>№{table}</strong> для подтверждения и передачи в цех.
             </p>
 
             {cartUI.show_live_status_tracker !== false && (
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(212, 175, 55, 0.25)', borderRadius: '16px', padding: '16px 14px', marginBottom: '24px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
-                  <div style={{ position: 'absolute', top: '14px', left: '24px', right: '24px', height: '2px', background: 'rgba(255,255,255,0.1)', zIndex: 1 }}>
-                    <div style={{ width: '50%', height: '100%', background: 'var(--accent-gold)' }} />
-                  </div>
-                  <div style={{ zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'var(--accent-gold)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '800' }}>✓</div>
-                    <span style={{ fontSize: '11px', color: '#fff', fontWeight: '600' }}>Принят</span>
-                  </div>
-                  <div style={{ zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'rgba(212, 175, 55, 0.25)', border: '2px solid var(--accent-gold)', color: 'var(--accent-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px' }}>👨🍳</div>
-                    <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: '700' }}>Готовится</span>
-                  </div>
-                  <div style={{ zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'rgba(255, 255, 255, 0.08)', color: 'rgba(255,255,255,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px' }}>🍽️</div>
-                    <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>Подача</span>
-                  </div>
-                </div>
-              </div>
+              <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />
             )}
             <button
               onClick={onClose}
@@ -383,12 +380,20 @@ export const CartDrawer = ({
           </div>
         ) : cartItems.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
+            {canDeliver && delivery.token && <DeliveryStatus token={delivery.token} currency={activeCurrency} onClear={() => delivery.setToken(null)} />}
             <p style={{ fontSize: '16px', color: '#fff', marginBottom: '6px' }}>В заказе пока пусто</p>
             <p style={{ fontSize: '13px' }}>Листайте меню и нажимайте кнопку «В заказ» под понравившимися блюдами</p>
+            {isRepeatOrder && cartUI.show_live_status_tracker !== false && (
+              <div style={{ marginTop: '20px' }}>
+                <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />
+              </div>
+            )}
           </div>
         ) : (
           <>
-            {isTableFromQr && !isEditingTable ? (
+            {canDeliver && delivery.token && <DeliveryStatus token={delivery.token} currency={activeCurrency} onClear={() => delivery.setToken(null)} />}
+            {canDeliver && delivery.kinds.length > 0 && <DeliverySwitch kinds={delivery.kinds} value={orderKind} onChange={setOrderKind} />}
+            {orderKind !== 'HALL' ? null : isTableFromQr && !isEditingTable ? (
               <div
                 style={{
                   display: 'flex',
@@ -482,7 +487,7 @@ export const CartDrawer = ({
               </div>
             )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '36vh', overflowY: 'auto', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '36vh', overflowY: 'auto', flexShrink: 0, marginBottom: '14px' }}>
               {cartItems.map((item, idx) => (
                 <div
                   key={idx}
@@ -501,7 +506,7 @@ export const CartDrawer = ({
                     <div style={{ fontSize: '14px', fontWeight: '600', color: '#fff' }}>
                       {t(item.dish.name)}
                     </div>
-                    {coursesEnabled && !cartUI.wishlist_only_mode && (
+                    {coursesEnabled && orderKind === 'HALL' && !cartUI.wishlist_only_mode && (
                       <button
                         type="button"
                         onClick={() => handleCycleCourse(idx)}
@@ -578,7 +583,7 @@ export const CartDrawer = ({
               ))}
             </div>
 
-            {canFinance && !cartUI.wishlist_only_mode && ((cartUI.show_split_bill !== false) || (cartUI.show_tip_tiers !== false)) && (
+            {orderKind === 'HALL' && canFinance && !cartUI.wishlist_only_mode && ((cartUI.show_split_bill !== false) || (cartUI.show_tip_tiers !== false)) && (
               <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.02)', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', border: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {cartUI.show_split_bill !== false && (
                   <>
@@ -682,6 +687,10 @@ export const CartDrawer = ({
               </div>
             )}
 
+            {orderKind !== 'HALL' ? (
+              <DeliveryCheckout slug={restaurantSlug} kind={orderKind} config={delivery.config} cartItems={cartItems} currency={activeCurrency}
+                onSent={(order) => { delivery.setToken(order.token); setOrderKind('HALL'); onClearCart(); }} />
+            ) : (
             <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                 <span>{cartUI.wishlist_only_mode ? 'Выбранные блюда:' : 'Блюда:'}</span>
@@ -764,6 +773,7 @@ export const CartDrawer = ({
                 </div>
               )}
             </div>
+            )}
           </>
         )}
       </div>

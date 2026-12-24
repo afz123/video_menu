@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_serializer
 from typing import Optional, List, Any
 from datetime import datetime
 
@@ -36,6 +36,12 @@ class ServiceRequestResponse(BaseModel):
     status: str
     acknowledged_by: Optional[str] = None
     created_at: datetime
+    responded_at: Optional[datetime] = None
+
+    @field_serializer("created_at", "responded_at")
+    def utc(self, value: Optional[datetime]) -> Optional[str]:
+        # В базе UTC без tzinfo: без Z браузер принял бы его за местное время
+        return value.isoformat() + "Z" if value else None
 
     class Config:
         from_attributes = True

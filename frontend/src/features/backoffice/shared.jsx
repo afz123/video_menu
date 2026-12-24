@@ -138,7 +138,7 @@ export const usePeriod = (initial = 'week') => {
 };
 
 /** Редактор строк «товар — количество — цена», общий для документов, заявок и техкарт. */
-export const LinesEditor = ({ ingredients, lines, onChange, withPrice, options, quantityLabel = 'Количество' }) => {
+export const LinesEditor = ({ ingredients, lines, onChange, withPrice, withExpiry, withDefect, options, quantityLabel = 'Количество' }) => {
   const update = (i, patch) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   return (
     <div className="bo" style={{ gap: 10 }}>
@@ -160,6 +160,9 @@ export const LinesEditor = ({ ingredients, lines, onChange, withPrice, options, 
               <Input value={line.quantity} inputMode="decimal" onChange={(v) => update(i, { quantity: v })} />
             </Field>
             {withPrice && <Field label="Цена за единицу"><Input value={line.price} inputMode="decimal" onChange={(v) => update(i, { price: v })} /></Field>}
+            {withExpiry && <Field label="Годен до"><Input type="date" value={line.expires_at} onChange={(v) => update(i, { expires_at: v })} /></Field>}
+            {withDefect && <Field label="Брак, не принято"><Input value={line.defect_quantity} inputMode="decimal" onChange={(v) => update(i, { defect_quantity: v })} /></Field>}
+            {withDefect && String(line.defect_quantity || '').trim() && <Field label="Что не так"><Input value={line.defect_reason} onChange={(v) => update(i, { defect_reason: v })} /></Field>}
             {options?.length > 0 && (
               <Field label="Когда списывать">
                 <Select value={line.modifier_option} placeholder="Всегда" options={options.map((o) => ({ value: o, label: `С опцией: ${o}` }))}
@@ -176,4 +179,4 @@ export const LinesEditor = ({ ingredients, lines, onChange, withPrice, options, 
 };
 
 let lineKey = 0;
-export const newLine = (data = {}) => ({ key: ++lineKey, ingredient_id: '', quantity: '', price: '', modifier_option: '', ...data });
+export const newLine = (data = {}) => ({ key: ++lineKey, ingredient_id: '', quantity: '', price: '', modifier_option: '', expires_at: '', defect_quantity: '', defect_reason: '', ...data });
