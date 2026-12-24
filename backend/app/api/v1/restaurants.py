@@ -37,6 +37,8 @@ from app.schemas.service_request import (
 )
 from app.core.licensing import require_module, ModuleAccess, DEFAULT_MODULES
 
+from app.api.v1.auth import find_restaurant_manager
+
 router = APIRouter(prefix="/restaurants", tags=["Restaurants"])
 
 async def find_restaurant_by_slug(slug: str, db: AsyncSession, options=None) -> Optional[Restaurant]:
@@ -93,6 +95,7 @@ async def create_restaurant(
     current_admin: Any = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
+    check_permission(current_admin, "manage_settings")
     existing = await db.execute(select(Restaurant).where(Restaurant.slug == data.slug))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Ресторан с таким slug уже существует")
@@ -150,6 +153,7 @@ async def update_restaurant(
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_settings")
 
     # If updating slug, preserve old slug in old_slugs to avoid 404 on printed QRs
     if data.slug and data.slug != restaurant.slug:
@@ -169,8 +173,7 @@ async def update_restaurant(
         raw_pwd = update_dict.pop("admin_password")
         if raw_pwd and raw_pwd.strip():
             restaurant.admin_password_hash = await hash_password_async(raw_pwd.strip())
-            mgr_res = await db.execute(select(AdminUser).where(AdminUser.restaurant_id == restaurant.id))
-            mgr_user = mgr_res.scalars().first()
+            mgr_user = await find_restaurant_manager(db, restaurant.id)
             if not mgr_user:
                 mgr_user = AdminUser(
                     username=f"manager_{restaurant.slug}",
@@ -234,6 +237,7 @@ async def update_restaurant_theme(
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_settings")
     
     restaurant.theme_config = theme_config
     flag_modified(restaurant, "theme_config")
@@ -252,6 +256,7 @@ async def update_restaurant_ui_config(
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_settings")
     
     current_theme = dict(restaurant.theme_config or {})
     current_theme["ui_config"] = ui_config
@@ -952,6 +957,7 @@ async def test_telegram_connection(
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_settings")
 
     if not restaurant.telegram_bot_token or not restaurant.telegram_chat_id:
         raise HTTPException(status_code=400, detail="Telegram Bot Token или Chat ID не заполнены в настройках ресторана")
