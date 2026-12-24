@@ -16,9 +16,25 @@ import asyncio
 from app.services.storage_service import StorageService
 from app.services.telegram_service import TelegramService
 from app.core.database import get_session
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 logger = logging.getLogger("video_menu.main")
+
+async def reports_worker():
+    """Раз в минуту проверяет, кому пора отправить отчёт или срочное оповещение."""
+    import os
+    import sys
+    if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    from app.services.operations.reports import run_all
+    while True:
+        await asyncio.sleep(60)
+        try:
+            async with (await get_session()) as session:
+                await run_all(session)
+        except Exception as error:
+            logger.error(f"Reports worker failed: {error}")
+
 
 async def telegram_updates_worker():
     """
@@ -36,17 +52,21 @@ async def telegram_updates_worker():
     while True:
         try:
             from app.models.restaurant import Restaurant
+            from app.models.operations import ReportSettings
+            from app.services.operations.reports import handle_command
             tokens: list[str] = []
             async with (await get_session()) as session:
                 res = await session.execute(
                     select(Restaurant.telegram_bot_token)
-                    .where(Restaurant.telegram_enabled == True, Restaurant.telegram_bot_token.isnot(None))
+                    .outerjoin(ReportSettings, ReportSettings.restaurant_id == Restaurant.id)
+                    .where(or_(Restaurant.telegram_enabled == True, ReportSettings.restaurant_id.isnot(None)),
+                           Restaurant.telegram_bot_token.isnot(None))
                 )
                 tokens = [t.strip() for (t,) in res.all() if t and t.strip()]
 
             for token in set(tokens):
                 offset = offsets.get(token, 0)
-                url = f"https://api.telegram.org/bot{token}/getUpdates?offset={offset}&timeout=10&allowed_updates=[\"callback_query\"]"
+                url = f"https://api.telegram.org/bot{token}/getUpdates?offset={offset}&timeout=10&allowed_updates=[\"callback_query\",\"message\"]"
                 try:
                     import httpx
                     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -61,6 +81,9 @@ async def telegram_updates_worker():
                                 if cq:
                                     async with (await get_session()) as db_session:
                                         await TelegramService.handle_callback_query(token, cq, db_session)
+                                elif update.get("message"):
+                                    async with (await get_session()) as db_session:
+                                        await handle_command(token, update["message"], db_session)
                 except Exception as net_err:
                     logger.debug(f"Telegram poll request error: {net_err}")
 
@@ -89,9 +112,11 @@ async def lifespan(app: FastAPI):
 
     cleanup_task = asyncio.create_task(periodic_tmp_cleanup())
     tg_task = asyncio.create_task(telegram_updates_worker())
+    reports_task = asyncio.create_task(reports_worker())
     yield
     cleanup_task.cancel()
     tg_task.cancel()
+    reports_task.cancel()
     logger.info("Shutting down Video Menu Luxury Platform Backend...")
 
 app = FastAPI(

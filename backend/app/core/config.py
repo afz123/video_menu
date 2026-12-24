@@ -150,6 +150,7 @@ DEFAULT_UI_CONFIG = {
         "show_inventory_tab": True,
         "show_recipes_tab": True,
         "show_finance_tab": True,
+        "show_telegram_reports": True,
         "show_overview_tab": True,
         "show_team_tab": True,
         "show_guests_tab": True,
@@ -169,6 +170,10 @@ DEFAULT_UI_CONFIG = {
         "sound_alerts_enabled": True,        # Звуковое оповещение при новом заказе
         "notify_waiter_on_ready": True,      # Пуш официанту, когда блюдо готово
         "alert_critical_delay_minutes": 18,  # Минут до красного тревожного мигания
+        "show_recipe_btn": True,             # Техкарта блюда из заказа
+        "show_stop_btn": True,               # Стоп-лист с экрана кухни
+        "show_board_btn": True,              # Сводка: заготовки, сроки, нехватка, поставки
+        "show_summary": True,                # Сколько порций каждого блюда готовить
     }
 }
 

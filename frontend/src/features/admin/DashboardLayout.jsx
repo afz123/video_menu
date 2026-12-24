@@ -228,6 +228,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const handleLogout = async () => {
     sessionStorage.removeItem('admin_session_role');
     sessionStorage.removeItem('admin_session_token');
+    sessionStorage.removeItem('admin_session_permissions');
     await menuService.logoutAdmin();
     setIsAuthenticated(false);
   };
@@ -1268,7 +1269,8 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
         .map(({ id, Component }) => (
           <Suspense key={`${id}-${selectedSlug}`} fallback={<p style={{ color: 'var(--text-muted)' }}>Загрузка…</p>}>
             <Component slug={selectedSlug} dishes={allDishes} currency={restaurant?.currency} restaurantName={restaurant?.name}
-              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin} />
+              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin}
+              showReports={can('manage_settings') && adminTabsUI.show_telegram_reports !== false} />
           </Suspense>
         ))}
 

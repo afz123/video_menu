@@ -24,7 +24,7 @@ const SETTINGS = [
   ['timezone', 'Часовой пояс', 'text'], ['day_start_hour', 'Учётный день начинается в, час', 'number'],
   ['target_food_cost_percent', 'Целевой фудкост, %', 'number'], ['price_growth_alert_percent', 'Сообщать о росте цен от, %', 'number'],
   ['cancel_alert_percent', 'Сообщать об отменах от, % оборота', 'number'], ['default_cook_minutes', 'Норматив блюда по умолчанию, минут', 'number'],
-  ['purchase_cover_days', 'Закупать с запасом на, дней', 'number']
+  ['purchase_cover_days', 'Закупать с запасом на, дней', 'number'], ['expiry_alert_days', 'Предупреждать о сроке годности за, дней', 'number']
 ];
 
 const SettingsForm = ({ svc, onSaved }) => {

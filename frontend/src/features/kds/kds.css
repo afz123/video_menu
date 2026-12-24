@@ -1,0 +1,24 @@
+.kds-btn { font: inherit; font-size: 14px; font-weight: 700; min-height: 44px; padding: 8px 14px; border-radius: 12px; border: 1px solid #282d40; background: #1b1e2b; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.kds-btn.active { border-color: #d4af37; color: #d4af37; }
+.kds-btn.danger { background: #7f1d1d; border-color: #ef4444; }
+.kds-btn.wide { width: 100%; margin-top: 18px; font-size: 16px; min-height: 52px; }
+.kds-btn:disabled { opacity: .5; }
+.kds-btn:focus-visible { outline: 2px solid #d4af37; outline-offset: 2px; }
+.kds-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.kds-sheet { width: 100%; max-width: 620px; max-height: 90vh; overflow-y: auto; background: #13151f; border: 1px solid #282d40; border-radius: 18px; padding: 20px; font-size: 17px; line-height: 1.5; color: #e2e8f0; }
+.kds-sheet header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.kds-sheet h2 { font-size: 24px; margin: 0; color: #fff; }
+.kds-sheet h3 { font-size: 16px; color: #d4af37; margin: 18px 0 6px; }
+.kds-sheet ul { list-style: none; margin: 0; padding: 0; }
+.kds-sheet li { padding: 8px 0; border-top: 1px solid #262b3d; }
+.kds-sheet p { margin: 10px 0; }
+.kds-sheet table { width: 100%; border-collapse: collapse; }
+.kds-sheet th { text-align: left; font-size: 14px; color: #94a3b8; font-weight: 500; }
+.kds-sheet th, .kds-sheet td { padding: 8px 6px; border-top: 1px solid #262b3d; }
+.kds-sheet td:not(:first-child), .kds-sheet th:not(:first-child) { text-align: right; white-space: nowrap; }
+.kds-text { white-space: pre-line; }
+.kds-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.kds-error { background: rgba(239, 68, 68, .18); color: #fecaca; border-radius: 10px; padding: 10px 14px; margin: 0; }
+.kds-summary { display: flex; gap: 8px; align-items: center; padding: 10px 20px; border-bottom: 1px solid #1f2330; overflow-x: auto; flex-shrink: 0; font-size: 15px; color: #94a3b8; }
+.kds-summary span { flex: none; background: #1a1d2c; border-radius: 10px; padding: 6px 12px; color: #fff; }
+.kds-summary b { color: #d4af37; }

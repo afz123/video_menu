@@ -33,6 +33,7 @@ class SettingsIn(BaseModel):
     cancel_alert_percent: Decimal = Field(gt=0, le=100)
     default_cook_minutes: int = Field(ge=1, le=600)
     purchase_cover_days: int = Field(ge=1, le=90)
+    expiry_alert_days: int = Field(3, ge=0, le=60)
     kitchen_stations: List[Station] = Field(min_length=1)
 
 

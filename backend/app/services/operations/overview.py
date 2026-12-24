@@ -19,12 +19,12 @@ from app.models.category import Category
 from app.models.dish import Dish
 from app.models.operations import (
     BackofficeSettings, BonusEntry, CashShift, DeliveryOrder, Ingredient, LoyaltyGuest, OrderPayment, PaymentMethod,
-    SalesOrder, StaffMember, StockBalance, UsageCounter, WorkShift,
+    SalesOrder, StaffMember, StockBalance, StockDocument, UsageCounter, WorkShift,
 )
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.restaurant import Restaurant
 from app.models.service_request import ServiceRequest
-from app.services.operations import analytics, delivery, team
+from app.services.operations import analytics, delivery, stock, suppliers, team
 from app.services.operations.common import (
     ZERO, business_date, iso, local_hour, money, period_bounds, restaurant_now,
 )
@@ -97,8 +97,9 @@ class Report:
         """better: up — рост хорошо, down — рост плохо. Без него изменение показывается нейтрально."""
         self.metrics.append({"label": label, "value": value, "kind": kind, "previous": previous, "better": better})
 
-    def alert(self, severity: str, text: str, action: str = ""):
-        self.alerts.append({"severity": severity, "text": text, "action": action})
+    def alert(self, severity: str, text: str, action: str = "", live: bool = True):
+        """live — проблема прямо сейчас: о ней стоит написать в Telegram, не дожидаясь утреннего отчёта."""
+        self.alerts.append({"severity": severity, "text": text, "action": action, "live": live})
 
     def step(self, title: str, done: Any):
         self.setup.append({"title": title, "done": bool(done)})
@@ -123,7 +124,8 @@ class Scope:
         days = (self.date_to - self.date_from).days + 1
         self.days = [self.date_from + timedelta(days=i) for i in range(days)]
         self.start, self.end = period_bounds(self.cfg, self.date_from, self.date_to)
-        self.prev_from, self.prev_to = self.date_from - timedelta(days=days), self.date_from - timedelta(days=1)
+        shift = timedelta(days=analytics.comparison_shift(days))
+        self.prev_from, self.prev_to = self.date_from - shift, self.date_to - shift
         self.prev_start, self.prev_end = period_bounds(self.cfg, self.prev_from, self.prev_to)
         self.rid = self.restaurant.id
 
@@ -532,8 +534,32 @@ async def _inventory(s: Scope) -> Report:
     r.step(f"Техкарты есть у всех блюд{f', не хватает {len(bare)}' if bare and recipes else ''}", recipes and not bare)
     r.table("Что закупить", [("Товар", "text"), ("Остаток", "number"), ("Хватит на дней", "number"), ("Закупить", "number"), ("Сумма", "money"), ("Поставщик", "text")],
             [[f"{p['name']}, {p['unit']}", p["stock"], p["days_left"], p["suggested"], p["amount"], p["supplier"] or "Не указан"] for p in plan[:TABLE_LIMIT]])
+    today = business_date(s.cfg, s.now)
+    spoiling = await stock.expiring(s.db, s.rid, today, s.cfg.expiry_alert_days)
+    if spoiling:
+        gone = any(x["days_left"] < 0 for x in spoiling)
+        r.alert("critical" if gone else "warning", f"{'Вышел' if gone else 'Истекает'} срок годности: {listing([x['name'] for x in spoiling])}",
+                "Спишите просроченное, остальное используйте первым")
+    # Просрочку оплаты и рост цен уже показывают подсказки аналитики
+    supplier_alerts = [a for a in await suppliers.alerts(s.db, s.restaurant, s.cfg) if a["kind"] not in ("overdue", "price")]
+    for a in supplier_alerts:
+        r.alert(a["severity"], f"{a['supplier']}: {a['text']}", a["action"])
+    r.table("Истекает срок годности", [("Товар", "text"), ("Количество", "number"), ("Годен до", "date"), ("Сумма", "money")],
+            [[f"{x['name']}, {x['unit']}", x["quantity"], x["expires_at"].isoformat(), x["amount"]] for x in spoiling[:TABLE_LIMIT]])
+    r.table("Поставщики", [("Поставщик", "text"), ("Поставлено", "money"), ("Приёмок", "number"), ("В срок", "percent"), ("Брак", "percent"), ("Долг", "money")],
+            [[x["name"], x["received"], x["deliveries"], x["on_time_percent"], x["defect_percent"], x["debt"]]
+             for x in sorted((await suppliers.scores(s.db, s.rid, s.cfg)).values(), key=lambda x: -x["received"])[:TABLE_LIMIT] if x["received"]])
+    reasons = (await s.db.execute(select(StockDocument.reason, func.count(StockDocument.id), func.sum(StockDocument.total)).where(
+        StockDocument.restaurant_id == s.rid, StockDocument.doc_type == "WRITEOFF", StockDocument.status == "POSTED",
+        StockDocument.posted_at >= s.start, StockDocument.posted_at < s.end).group_by(StockDocument.reason))).all()
+    r.table("За что списывали", [("Причина", "text"), ("Актов", "number"), ("Сумма", "money")],
+            [[reason, n, money(total)] for reason, n, total in sorted(reasons, key=lambda x: -x[2])[:TABLE_LIMIT]])
     r.table("Самые дорогие остатки", [("Товар", "text"), ("Остаток", "number"), ("Стоимость", "money")],
             [[f"{x[0]}, {x[1]}", x[3], money(x[4])] for x in sorted(rows, key=lambda x: -x[4])[:TABLE_LIMIT] if x[4] > 0])
+    target = float(s.cfg.target_food_cost_percent)
+    costly = sorted((x for x in recipes if (x["food_cost_percent"] or 0) > target), key=lambda x: -x["food_cost_percent"])
+    r.table(f"Блюда дороже цели {target:g}%", [("Блюдо", "text"), ("Цена", "money"), ("Себестоимость", "money"), ("Фудкост", "percent"), ("Цена при цели", "money")],
+            [[x["name"], x["price"], x["cost"], x["food_cost_percent"], x["target_price"]] for x in costly[:TABLE_LIMIT]])
     r.table("Блюда без техкарты", [("Блюдо", "text")], [[n] for n in bare[:TABLE_LIMIT * 2]])
     return r
 
@@ -546,7 +572,7 @@ async def _finance(s: Scope) -> Report:
     pnl = await analytics.profit_and_loss(s.db, s.rid, s.start, s.end)
     before = await analytics.profit_and_loss(s.db, s.rid, s.prev_start, s.prev_end)
     accounts = [a for a in await analytics.account_balances(s.db, s.rid) if a["is_active"] or a["balance"]]
-    suppliers = (await analytics.supplier_balances(s.db, s.rid)).values()
+    debts = (await analytics.supplier_balances(s.db, s.rid)).values()
 
     def spent(report):
         return -sum((line["amount"] for line in report["lines"] if line["amount"] < 0), ZERO)
@@ -556,9 +582,9 @@ async def _finance(s: Scope) -> Report:
     r.metric("Выручка", pnl["revenue"], "money", before["revenue"], "up")
     r.metric("Расходы", spent(pnl), "money", spent(before), "down")
     r.metric("Денег на счетах", sum((a["balance"] for a in accounts), ZERO), "money")
-    r.metric("Долг поставщикам", sum((x["debt"] for x in suppliers if x["debt"] > 0), ZERO), "money")
+    r.metric("Долг поставщикам", sum((x["debt"] for x in debts if x["debt"] > 0), ZERO), "money")
     if pnl["revenue"] and pnl["net_profit"] < 0:
-        r.alert("critical", f"Убыток за период: {-pnl['net_profit']} {s.restaurant.currency}", "Посмотрите крупнейшие расходы и фудкост")
+        r.alert("critical", f"Убыток за период: {-pnl['net_profit']} {s.restaurant.currency}", "Посмотрите крупнейшие расходы и фудкост", live=False)
     minus = [a["name"] for a in accounts if a["balance"] < 0]
     if minus:
         r.alert("warning", f"Отрицательный остаток: {listing(minus)}", "Проверьте начальный остаток и пропущенные поступления")
@@ -569,7 +595,7 @@ async def _finance(s: Scope) -> Report:
              ["Чистая прибыль", pnl["net_profit"]]])
     r.table("Счета", [("Счёт", "text"), ("Остаток", "money")], [[a["name"], a["balance"]] for a in accounts])
     r.table("Долги поставщикам", [("Поставщик", "text"), ("Долг", "money"), ("Просрочено", "money")],
-            [[x["name"], x["debt"], x["overdue"]] for x in sorted(suppliers, key=lambda x: -x["debt"]) if x["debt"] > 0][:TABLE_LIMIT])
+            [[x["name"], x["debt"], x["overdue"]] for x in sorted(debts, key=lambda x: -x["debt"]) if x["debt"] > 0][:TABLE_LIMIT])
     return r
 
 
@@ -740,7 +766,8 @@ async def overview(db: AsyncSession, restaurant: Restaurant, cfg: BackofficeSett
         report = await BUILDERS[module](scope)
         for i in insights:
             if INSIGHT_MODULE.get(i["area"]) == module and i["severity"] in ("critical", "warning"):
-                report.alert(i["severity"], i["title"], i["action"])
+                # Выручка и фудкост за неполный день ни о чём не говорят: это в отчёт, а не в срочные
+                report.alert(i["severity"], i["title"], i["action"], live=i["area"] not in ("Продажи", "Себестоимость"))
         report.alerts.sort(key=lambda a: SEVERITY_RANK[a["severity"]])
         urgent = any(a["severity"] != "info" for a in report.alerts)
         status = "attention" if urgent else "setup" if any(not x["done"] for x in report.setup) else "ok"

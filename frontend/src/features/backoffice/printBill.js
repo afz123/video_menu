@@ -1,7 +1,7 @@
 import { formatDateTime, formatMoney } from './format';
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
+export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
 
 /** HTML счёта для принтера 80 мм. Все строки экранируются: комментарии и имена вводят гости. */
 export const billHtml = (order, restaurantName) => {
@@ -22,7 +22,7 @@ p{margin:0 0 6px}table{width:100%;border-collapse:collapse}td{padding:3px 0;vert
 <p style="margin-top:10px">Не является фискальным чеком</p></body></html>`;
 };
 
-export const printBill = (order, restaurantName) => {
+export const printHtml = (html) => {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
   frame.setAttribute('sandbox', 'allow-same-origin allow-modals');   // скрипты в счёте не нужны
@@ -31,6 +31,8 @@ export const printBill = (order, restaurantName) => {
     frame.contentWindow.print();
     setTimeout(() => frame.remove(), 60000);
   };
-  frame.srcdoc = billHtml(order, restaurantName);
+  frame.srcdoc = html;
   document.body.appendChild(frame);
 };
+
+export const printBill = (order, restaurantName) => printHtml(billHtml(order, restaurantName));

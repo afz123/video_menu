@@ -12,7 +12,7 @@ from app.core.licensing import ModuleAccess
 from app.models.dish import Dish
 from app.models.operations import (
     DishProduction, Ingredient, PurchaseOrder, PurchaseOrderLine, RecipeLine, StockBalance, StockDocument,
-    StockDocumentLine, StockMovement, Supplier, Warehouse,
+    StockDocumentLine, StockMovement, Supplier, SupplierClaim, Warehouse,
 )
 from app.services.operations import stock as svc
 from app.services.operations.analytics import price_changes, purchase_plan, recipe_overview, supplier_balances
@@ -35,6 +35,10 @@ class SupplierIn(BaseModel):
     tax_id: Optional[str] = Field(None, max_length=32)
     payment_terms_days: int = Field(0, ge=0, le=365)
     lead_time_days: int = Field(1, ge=0, le=365)
+    address: Optional[str] = Field(None, max_length=256)
+    bank_details: Optional[str] = Field(None, max_length=2000)
+    contract_number: Optional[str] = Field(None, max_length=80)
+    contract_until: Optional[date] = None
     notes: Optional[str] = None
     is_active: bool = True
 
@@ -44,6 +48,7 @@ class IngredientIn(BaseModel):
     kind: Literal["raw", "semi"] = "raw"
     unit: str = Field(min_length=1, max_length=16)
     group_name: Optional[str] = Field(None, max_length=64)
+    storage_place: Optional[str] = Field(None, max_length=64)
     min_stock: Decimal = Field(Decimal(0), ge=0)
     default_supplier_id: Optional[int] = None
     recipe_yield: Decimal = Field(Decimal(1), gt=0)
@@ -73,6 +78,9 @@ class DocumentLineIn(BaseModel):
     ingredient_id: int
     quantity: Decimal = Field(ge=0, le=Decimal("9999999"))
     price: Decimal = Field(Decimal(0), ge=0, le=Decimal("99999999"))
+    expires_at: Optional[date] = None
+    defect_quantity: Decimal = Field(Decimal(0), ge=0, le=Decimal("9999999"))   # брак при приёмке, на склад не попадает
+    defect_reason: Optional[str] = Field(None, max_length=160)
 
 
 class DocumentIn(BaseModel):
@@ -292,7 +300,8 @@ def document_json(d: StockDocument) -> dict:
             "external_number": d.external_number, "reason": d.reason, "total": d.total, "created_by": d.created_by,
             "created_at": iso(d.created_at), "posted_at": iso(d.posted_at),
             "lines": [{"ingredient_id": l.ingredient_id, "name": l.ingredient.name, "unit": l.ingredient.unit,
-                       "quantity": l.quantity, "price": l.price, "book_quantity": l.book_quantity} for l in d.lines]}
+                       "quantity": l.quantity, "price": l.price, "book_quantity": l.book_quantity,
+                       "expires_at": l.expires_at.isoformat() if l.expires_at else None} for l in d.lines]}
 
 
 @router.get("/documents")
@@ -322,8 +331,14 @@ async def create_document(data: DocumentIn, ctx: Context = Depends(stock_access)
             raise HTTPException(status_code=400, detail="Склады отправления и получения совпадают")
     if data.doc_type == "WRITEOFF" and not (data.reason or "").strip():
         raise HTTPException(status_code=400, detail="Укажите причину списания")
-    if data.doc_type != "INVENTORY" and any(l.quantity <= 0 for l in data.lines):
+    defects = [l for l in data.lines if l.defect_quantity > 0]
+    # Привезли только брак: принято ноль, но рекламация нужна
+    if data.doc_type != "INVENTORY" and any(l.quantity <= 0 for l in data.lines if l.defect_quantity <= 0):
         raise HTTPException(status_code=400, detail="Количество должно быть больше нуля")
+    if defects and data.doc_type != "RECEIPT":
+        raise HTTPException(status_code=400, detail="Брак отмечают только в приходной накладной")
+    if any(not (l.defect_reason or "").strip() for l in defects):
+        raise HTTPException(status_code=400, detail="Опишите, что не так с бракованным товаром")
     ids = [l.ingredient_id for l in data.lines]
     if data.doc_type == "INVENTORY" and len(set(ids)) != len(ids):
         raise HTTPException(status_code=400, detail="Товар указан в инвентаризации дважды")
@@ -337,7 +352,10 @@ async def create_document(data: DocumentIn, ctx: Context = Depends(stock_access)
     ctx.db.add(doc)
     await ctx.db.flush()
     ctx.db.add_all([StockDocumentLine(document_id=doc.id, ingredient_id=l.ingredient_id, quantity=qty(l.quantity),
-                                      price=qty(l.price)) for l in data.lines])
+                                      price=qty(l.price), expires_at=l.expires_at) for l in data.lines])
+    ctx.db.add_all([SupplierClaim(restaurant_id=ctx.rid, supplier_id=doc.supplier_id, ingredient_id=l.ingredient_id, document_id=doc.id,
+                                  quantity=qty(l.defect_quantity), price=qty(l.price), reason=l.defect_reason.strip(),
+                                  created_by=ctx.user) for l in defects])
     await ctx.db.flush()
     await ctx.db.refresh(doc)
     if data.post:
@@ -350,6 +368,8 @@ async def create_document(data: DocumentIn, ctx: Context = Depends(stock_access)
 async def document_action(document_id: int, action: Literal["post", "cancel"], ctx: Context = Depends(stock_access)):
     doc = await owned(ctx.db, StockDocument, document_id, ctx.rid, "Документ")
     await (svc.post_document if action == "post" else svc.cancel_document)(ctx.db, doc)
+    if action == "cancel":   # накладной больше нет — и предъявлять по ней нечего
+        await ctx.db.execute(delete(SupplierClaim).where(SupplierClaim.document_id == doc.id, SupplierClaim.status != "CLOSED"))
     await ctx.db.commit()
     return document_json(doc)
 

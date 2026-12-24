@@ -4,6 +4,7 @@ import { backofficeService } from '../../services/backofficeService';
 import { Bars } from './charts';
 import { downloadCsv } from './export';
 import { changePercent, formatDateTime, formatMoney, formatNumber, formatPercent } from './format';
+import { ReportsPanel } from './ReportsPanel';
 import { Button, DataTable, Note, Panel, Switcher, Tag, usePeriod, useRemote } from './shared';
 
 const STATUS = {
@@ -136,7 +137,7 @@ const Branches = ({ svc, from, to }) => {
   );
 };
 
-export const OverviewPanel = ({ slug, onOpenTab, availableTabs = [], isOwner = false }) => {
+export const OverviewPanel = ({ slug, onOpenTab, availableTabs = [], isOwner = false, showReports = false }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
   const { from, to, control } = usePeriod('week');
   const [view, setView] = useState('modules');
@@ -150,16 +151,18 @@ export const OverviewPanel = ({ slug, onOpenTab, availableTabs = [], isOwner = f
   }, [reload]);
 
   const open = (id) => { setOpenId(id); window.scrollTo({ top: 0 }); };
+  const views = [{ id: 'modules', label: 'Модули' }, isOwner && { id: 'branches', label: 'Филиалы' }, showReports && { id: 'reports', label: 'Telegram' }].filter(Boolean);
   const module = data?.modules.find((m) => m.id === openId && m.enabled);
   return (
     <div className="bo">
       <div className="bo-row bo-between">
-        {control}
-        {isOwner && !module && <Switcher value={view} onChange={setView} items={[{ id: 'modules', label: 'Модули' }, { id: 'branches', label: 'Филиалы' }]} />}
+        {view !== 'reports' || module ? control : <span />}
+        {views.length > 1 && !module && <Switcher value={view} onChange={setView} items={views} />}
       </div>
       <Note error={error} />
       {!data && loading && <p className="bo-hint">Собираем отчёты…</p>}
       {view === 'branches' && !module && <Branches svc={svc} from={from} to={to} />}
+      {view === 'reports' && !module && data && <ReportsPanel svc={svc} modules={data.modules} />}
       {data && module && <ModuleReport module={module} currency={data.currency} period={{ from, to }} onBack={() => setOpenId(null)}
         onOpenTab={onOpenTab} availableTabs={availableTabs} />}
       {data && !module && view === 'modules' && <>

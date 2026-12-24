@@ -29,18 +29,18 @@ from app.models.dish import Dish
 from app.models.media import MediaAsset
 from app.models.service_request import ServiceRequest
 from app.models.admin_user import AdminUser
-from app.models.operations import BackofficeSettings, UsageCounter
+from app.models.operations import BackofficeSettings, DishProduction, Ingredient, RecipeLine, UsageCounter
 from app.schemas.restaurant import RestaurantCreate, RestaurantUpdate, RestaurantResponse, TelegramSettingsResponse
 from sqlalchemy import text
-from app.services.telegram_service import TelegramService
+from app.services.telegram_service import TelegramService, is_table
 from app.schemas.service_request import (
     ServiceRequestCreate,
     ServiceRequestResponse,
     ServiceRequestStatusUpdate
 )
-from app.core.licensing import require_module, ModuleAccess, DEFAULT_MODULES
-from app.services.operations import orders as order_service
-from app.services.operations.common import business_date, iso, lock_operations, restaurant_now
+from app.core.licensing import require_module, module_enabled, ModuleAccess, DEFAULT_MODULES
+from app.services.operations import kitchen, orders as order_service
+from app.services.operations.common import business_date, get_settings, iso, lock_operations, restaurant_now
 
 from app.api.v1.auth import find_restaurant_manager
 
@@ -857,10 +857,12 @@ async def get_kds_orders(
         "restaurant_name": restaurant.name,
         "kds_config": kds_cfg,
         "stations": stations or [],
+        "has_recipes": module_enabled(restaurant, ModuleAccess.INVENTORY),
         "orders": [
             {
                 "id": o.id,
                 "table_number": o.table_number,
+                "is_table": is_table(o.table_number),
                 "request_type": o.request_type,
                 "guest_comment": o.guest_comment,
                 "cart_items": o.cart_items or [],
@@ -873,6 +875,39 @@ async def get_kds_orders(
             for o in orders
         ]
     }
+
+
+async def kitchen_staff(slug: str, current_admin=Depends(get_current_admin), db: AsyncSession = Depends(get_db)) -> Restaurant:
+    restaurant = await find_restaurant_by_slug(slug, db)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Ресторан не найден")
+    check_restaurant_access(current_admin, restaurant.id)
+    require_module(restaurant, ModuleAccess.KDS)
+    return restaurant
+
+
+@router.get("/{slug}/kds/board")
+async def kitchen_board(restaurant: Restaurant = Depends(kitchen_staff), db: AsyncSession = Depends(get_db)):
+    """Сводка для поваров: заготовки, сроки годности, нехватка, поставки, стоп-лист. Цен в ней нет."""
+    result = await kitchen.board(db, restaurant, await get_settings(db, restaurant.id))
+    await db.commit()
+    return result
+
+
+@router.get("/{slug}/kds/recipes/{dish_id}")
+async def kitchen_recipe(dish_id: int, restaurant: Restaurant = Depends(kitchen_staff), db: AsyncSession = Depends(get_db)):
+    """Техкарта для повара: состав и технология без себестоимости."""
+    require_module(restaurant, ModuleAccess.INVENTORY)
+    dish = await db.get(Dish, dish_id)
+    if not dish or dish.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Блюдо не найдено")
+    lines = (await db.execute(select(RecipeLine, Ingredient.name, Ingredient.unit).join(
+        Ingredient, Ingredient.id == RecipeLine.ingredient_id).where(RecipeLine.dish_id == dish_id).order_by(RecipeLine.id))).all()
+    production = await db.get(DishProduction, dish_id)
+    return {"name": order_service.localized(dish.name_translations, restaurant.default_locale),
+            "cook_minutes": production.cook_minutes if production else None,
+            "instructions": production.instructions if production else None,
+            "lines": [{"name": name, "unit": unit, "quantity": line.quantity, "option": line.modifier_option} for line, name, unit in lines]}
 
 
 @router.patch("/{slug}/kds/orders/{req_id}/status")

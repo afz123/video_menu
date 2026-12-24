@@ -14,6 +14,11 @@ def sanitize_tg(text: Any) -> str:
         return ""
     return html.escape(str(text), quote=True)
 
+def is_table(label: Any) -> bool:
+    """Тикет доставки и самовывоза подписан не номером стола."""
+    return not str(label or "").startswith(("Доставка", "Самовывоз"))
+
+
 class TelegramService:
     @staticmethod
     def sanitize(text: Any) -> str:
@@ -29,7 +34,8 @@ class TelegramService:
         bot_token: str,
         chat_id: str,
         text: str,
-        reply_markup: Optional[Dict[str, Any]] = None
+        reply_markup: Optional[Dict[str, Any]] = None,
+        exact_chat: bool = False
     ) -> bool:
         """
         Sends an HTML-formatted notification to staff Telegram group with retry, 429 backoff and network recovery.
@@ -40,7 +46,9 @@ class TelegramService:
 
         clean_token = bot_token.strip()
         clean_chat_id = str(chat_id).strip()
-        if clean_chat_id.startswith("-") and not clean_chat_id.startswith("-100"):
+        if exact_chat:
+            pass  # личный чат — положительное число: приписав -100, мы отправили бы сообщение в чужую группу
+        elif clean_chat_id.startswith("-") and not clean_chat_id.startswith("-100"):
             clean_chat_id = "-100" + clean_chat_id[1:]
         elif clean_chat_id.isdigit():
             clean_chat_id = "-100" + clean_chat_id
@@ -321,7 +329,7 @@ class TelegramService:
         safe_dept = sanitize_tg(department) if department else "Кухня / Раздача"
 
         lines = [
-            f"🛎️ <b>РАЗДАЧА КУХНИ: СТОЛ №{safe_table}</b>",
+            f"🛎️ <b>РАЗДАЧА КУХНИ: {'СТОЛ №' if is_table(table_number) else ''}{safe_table}</b>",
             f"🏛️ <b>Заведение:</b> {safe_rest_name}",
         ]
         if safe_item:
@@ -534,8 +542,11 @@ class TelegramService:
 
             try:
                 if bk_id_str.isdigit():
-                    bk = await db_session.get(TableReservation, int(bk_id_str))
-                    if bk:
+                    # Бот управляет только бронями своего ресторана
+                    bk = (await db_session.execute(select(TableReservation).join(
+                        Restaurant, Restaurant.id == TableReservation.restaurant_id).where(
+                        Restaurant.telegram_bot_token == bot_token, TableReservation.id == int(bk_id_str)))).scalar_one_or_none()
+                    if bk and bk.status in ("PENDING", "CONFIRMED"):
                         bk.status = new_status
                         await db_session.commit()
             except Exception as e:

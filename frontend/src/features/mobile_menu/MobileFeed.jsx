@@ -9,6 +9,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useUI } from '../../context/UIConfigContext';
 import { useModules, MODULES } from '../../context/ModuleContext';
 import { useVideoPreload } from '../../hooks/useVideoPreload';
+import { menuService } from '../../services/menuService';
 import { pairingPrice } from './orderStatus';
 import { WifiOff } from 'lucide-react';
 
@@ -51,6 +52,14 @@ export const MobileFeed = ({ restaurantData }) => {
     }
     return 'gs_default';
   });
+
+  // Одно открытие меню на вкладку: из этого счётчика «Обзор» считает, сколько гостей дошло до заказа
+  useEffect(() => {
+    const key = `menu_open_counted_${restaurantSlug}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    menuService.countUsage(restaurantSlug, 'menu_open');
+  }, [restaurantSlug]);
 
   // Parse table parameter from URL (?table=12) with persistence in sessionStorage per tenant
   const [tableNumber, setTableNumber] = useState(() => {

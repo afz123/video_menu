@@ -97,3 +97,7 @@
 .bo-cell { font: inherit; font-size: 13px; width: 100%; min-height: 48px; padding: 6px; display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center; border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-sm); background: transparent; color: var(--text-main); cursor: pointer; }
 .bo-cell:hover, .bo-cell.active { border-color: var(--accent-gold); }
 .bo-cell .bo-tag { white-space: normal; text-align: center; }
+
+/* Сообщение Telegram */
+.bo-message { font: inherit; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 560px; margin: 0; padding: 14px 16px; border-radius: var(--radius-md); background: rgba(0, 0, 0, .3); border: 1px solid var(--glass-border-subtle); color: var(--text-main); }
+a.bo-btn { text-decoration: none; }

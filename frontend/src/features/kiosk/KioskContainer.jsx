@@ -6,6 +6,7 @@ import { BookingModal } from './BookingModal';
 import { useInactivityTimer } from '../../hooks/useInactivityTimer';
 import { useModules, MODULES } from '../../context/ModuleContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { menuService } from '../../services/menuService';
 
 const MENU_REFRESH_MS = 5 * 60 * 1000;
 
@@ -64,6 +65,7 @@ export const KioskContainer = ({ restaurantData, onRefresh }) => {
   const handleFirstTouch = () => {
     if (mode === 'ATTRACT') {
       setMode('INTERACTIVE');
+      menuService.countUsage(restaurantData.slug, 'kiosk_session');
     }
     resetTimer();
   };
@@ -96,7 +98,7 @@ export const KioskContainer = ({ restaurantData, onRefresh }) => {
       ) : (
         <InteractiveMenu
           restaurantData={restaurantData}
-          onOpenQrBridge={() => setIsQrBridgeOpen(true)}
+          onOpenQrBridge={() => { setIsQrBridgeOpen(true); menuService.countUsage(restaurantData.slug, 'kiosk_qr'); }}
           onOpenBooking={canBook ? () => setIsBookingOpen(true) : null}
           onActivity={resetTimer}
         />

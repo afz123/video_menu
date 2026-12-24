@@ -13,8 +13,9 @@ from app.models.dish import Dish
 from app.models.operations import CashShift, FinanceCategory, FinanceTransaction, PaymentMethod, SalesOrder
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.service_request import ServiceRequest
-from app.services.operations import guests, orders as svc
+from app.services.operations import guests, orders as svc, reports
 from app.services.operations.common import business_date, iso, lock_operations, money, owned
+from app.services.telegram_service import TelegramService
 
 router = APIRouter(prefix="/pos", tags=["Back-office: касса"])
 operate = access(ModuleAccess.POS, "operate_pos")
@@ -105,6 +106,13 @@ async def shift_json(ctx: Context, s: CashShift) -> dict:
     return {"id": s.id, "status": s.status, "opened_by": s.opened_by, "closed_by": s.closed_by,
             "opened_at": iso(s.opened_at), "closed_at": iso(s.closed_at), "opening_cash": s.opening_cash,
             "expected_cash": expected, "actual_cash": s.actual_cash, "difference": s.difference}
+
+
+async def tell_owner(ctx: Context, background: BackgroundTasks, text: str) -> None:
+    """Событие кассы сразу в чат владельца, если он включил оповещения."""
+    target = await reports.event_target(ctx.db, ctx.restaurant, ModuleAccess.POS)
+    if target:
+        background.add_task(TelegramService.send_message, target[0], target[1], text, exact_chat=True)
 
 
 async def locked_order(ctx: Context, order_id: int) -> SalesOrder:
@@ -297,10 +305,11 @@ async def cancel_order(order_id: int, data: Reason, ctx: Context = Depends(contr
 
 
 @router.post("/orders/{order_id}/refund")
-async def refund(order_id: int, data: Refund, ctx: Context = Depends(control)):
+async def refund(order_id: int, data: Refund, background: BackgroundTasks, ctx: Context = Depends(control)):
     order = await locked_order(ctx, order_id)
     await svc.refund_order(ctx.db, order, data.reason, ctx.user, data.restock)
     await ctx.db.commit()
+    await tell_owner(ctx, background, reports.refund_text(ctx.restaurant, order, data.reason, ctx.user))
     return order_json(order)
 
 
@@ -320,13 +329,14 @@ async def open_shift(data: ShiftOpen, ctx: Context = Depends(operate)):
 
 
 @router.post("/shifts/close")
-async def close_shift(data: ShiftClose, ctx: Context = Depends(operate)):
+async def close_shift(data: ShiftClose, background: BackgroundTasks, ctx: Context = Depends(operate)):
     await lock_operations(ctx.db, ctx.rid)
     shift = await svc.open_shift(ctx.db, ctx.rid)
     if shift is None:
         raise HTTPException(status_code=409, detail="Кассовая смена не открыта")
     await svc.close_shift(ctx.db, shift, data.actual_cash, ctx.user)
     await ctx.db.commit()
+    await tell_owner(ctx, background, await reports.shift_summary(ctx.db, ctx.restaurant, shift))
     return await shift_json(ctx, shift)
 
 

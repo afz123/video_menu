@@ -3,6 +3,7 @@ import { backofficeService } from '../../services/backofficeService';
 import { Button, DataTable, Field, Input, LinesEditor, Note, Panel, Select, Stat, Switcher, Tag, newLine, useAction, useRemote } from './shared';
 import { collectLines } from './lines';
 import { formatDateTime, formatMoney, formatNumber, parseAmount } from './format';
+import { byPlace, printInventorySheet } from './inventorySheet';
 
 const DOC_TYPES = [
   { value: 'RECEIPT', label: 'Приходная накладная' }, { value: 'WRITEOFF', label: 'Акт списания' },
@@ -11,7 +12,7 @@ const DOC_TYPES = [
 ];
 const MOVES = { ...Object.fromEntries(DOC_TYPES.map((d) => [d.value, d.label])), SALE: 'Продажа', WASTE: 'Потери' };
 const DOC_STATUS = { DRAFT: ['Черновик', ''], POSTED: ['Проведён', 'good'], CANCELLED: ['Отменён', ''] };
-const EMPTY = { name: '', kind: 'raw', unit: 'кг', group_name: '', min_stock: '', default_supplier_id: '', recipe_yield: '1', auto_expand: true, is_active: true };
+const EMPTY = { name: '', kind: 'raw', unit: 'кг', group_name: '', storage_place: '', min_stock: '', default_supplier_id: '', recipe_yield: '1', auto_expand: true, is_active: true };
 
 export const InventoryPanel = ({ slug, currency }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
@@ -32,7 +33,7 @@ export const InventoryPanel = ({ slug, currency }) => {
   const money = (v) => formatMoney(v, currency);
   const { ingredients = [], warehouses = [], documents = [], suppliers = [] } = all.data || {};
   const active = ingredients.filter((i) => i.is_active);
-  const shown = ingredients.filter((i) => `${i.name} ${i.group_name || ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = ingredients.filter((i) => `${i.name} ${i.group_name || ''} ${i.storage_place || ''}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   const openItem = (i) => {
     setItem({ ...EMPTY, ...i, min_stock: String(i.min_stock ?? ''), recipe_yield: String(i.recipe_yield ?? 1), default_supplier_id: i.default_supplier_id || '' });
@@ -44,14 +45,14 @@ export const InventoryPanel = ({ slug, currency }) => {
   const startDoc = (type) => {
     const base = { doc_type: type, warehouse_id: mainWarehouse, target_warehouse_id: '', supplier_id: '', reason: '', external_number: '', lines: [newLine()] };
     // Инвентаризация начинается со всего списка: пропущенная строка не должна считаться нулём
-    setDoc(type === 'INVENTORY' ? { ...base, lines: active.map((i) => newLine({ ingredient_id: String(i.id), quantity: '' })) } : base);
+    setDoc(type === 'INVENTORY' ? { ...base, lines: byPlace(active).map((i) => newLine({ ingredient_id: String(i.id), quantity: '' })) } : base);
   };
   const withPrice = doc && ['RECEIPT', 'SUPPLIER_RETURN'].includes(doc.doc_type);
 
   const saveItem = () => run(async () => {
     const yieldValue = parseAmount(item.recipe_yield);
     const saved = await svc.saveIngredient(item.id, {
-      name: item.name, kind: item.kind, unit: item.unit, group_name: item.group_name || null, min_stock: parseAmount(item.min_stock) || 0,
+      name: item.name, kind: item.kind, unit: item.unit, group_name: item.group_name || null, storage_place: item.storage_place || null, min_stock: parseAmount(item.min_stock) || 0,
       default_supplier_id: item.default_supplier_id ? Number(item.default_supplier_id) : null,
       recipe_yield: yieldValue > 0 ? yieldValue : 1, auto_expand: item.auto_expand, is_active: item.is_active
     });
@@ -89,6 +90,7 @@ export const InventoryPanel = ({ slug, currency }) => {
                 <Field label="Тип"><Select value={item.kind} onChange={(v) => setItem({ ...item, kind: v })} options={[{ value: 'raw', label: 'Сырьё или товар' }, { value: 'semi', label: 'Полуфабрикат' }]} /></Field>
                 <Field label="Единица"><Select value={item.unit} onChange={(v) => setItem({ ...item, unit: v })} options={['кг', 'г', 'л', 'мл', 'шт', 'порция'].map((u) => ({ value: u, label: u }))} /></Field>
                 <Field label="Группа"><Input value={item.group_name} onChange={(v) => setItem({ ...item, group_name: v })} /></Field>
+                <Field label="Место хранения"><Input value={item.storage_place} placeholder="Холодильник 2, полка 1" onChange={(v) => setItem({ ...item, storage_place: v })} /></Field>
                 <Field label="Минимальный остаток"><Input value={item.min_stock} inputMode="decimal" onChange={(v) => setItem({ ...item, min_stock: v })} /></Field>
                 {item.kind === 'raw' && <Field label="Основной поставщик"><Select value={item.default_supplier_id} placeholder="Не выбран" onChange={(v) => setItem({ ...item, default_supplier_id: v })} options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /></Field>}
               </div>
@@ -115,7 +117,7 @@ export const InventoryPanel = ({ slug, currency }) => {
         )}
         <Panel title="Остатки">
           <DataTable rows={shown} empty="Добавьте продукты, чтобы вести склад" onRow={openItem} isOff={(i) => !i.is_active} columns={[
-            { title: 'Товар', render: (i) => <>{i.name} {i.kind === 'semi' && <Tag>П/Ф</Tag>}</> }, { title: 'Группа', render: (i) => i.group_name || '—' },
+            { title: 'Товар', render: (i) => <>{i.name} {i.kind === 'semi' && <Tag>П/Ф</Tag>}</> }, { title: 'Группа', render: (i) => i.group_name || '—' }, { title: 'Место', render: (i) => i.storage_place || '—' },
             { title: 'Остаток', num: true, render: (i) => (i.quantity < 0 || i.is_low ? <Tag tone={i.quantity < 0 ? 'critical' : 'warning'}>{formatNumber(i.quantity, 3)} {i.unit}</Tag> : `${formatNumber(i.quantity, 3)} ${i.unit}`) },
             { title: 'Минимум', num: true, render: (i) => formatNumber(i.min_stock, 3) },
             { title: 'Себестоимость', num: true, render: (i) => money(i.avg_cost) }, { title: 'Сумма', num: true, render: (i) => money(i.value) }
@@ -134,8 +136,11 @@ export const InventoryPanel = ({ slug, currency }) => {
                 {withPrice && <Field label="Номер накладной"><Input value={doc.external_number} onChange={(v) => setDoc({ ...doc, external_number: v })} /></Field>}
                 <Field label={doc.doc_type === 'WRITEOFF' ? 'Причина списания' : 'Комментарий'}><Input value={doc.reason} onChange={(v) => setDoc({ ...doc, reason: v })} /></Field>
               </div>
-              {doc.doc_type === 'INVENTORY' && <p className="bo-hint">Введите фактический остаток. Строки без количества не изменятся.</p>}
-              <LinesEditor withPrice={withPrice} lines={doc.lines} onChange={(lines) => setDoc({ ...doc, lines })}
+              {doc.doc_type === 'INVENTORY' && <div className="bo-row bo-between">
+                <p className="bo-hint">Введите фактический остаток. Строки без количества не изменятся. Список идёт по местам хранения.</p>
+                <Button onClick={() => printInventorySheet(active, new Date())}>Распечатать лист подсчёта</Button>
+              </div>}
+              <LinesEditor withPrice={withPrice} withDefect={doc.doc_type === 'RECEIPT'} withExpiry={['RECEIPT', 'PRODUCTION'].includes(doc.doc_type)} lines={doc.lines} onChange={(lines) => setDoc({ ...doc, lines })}
                 ingredients={doc.doc_type === 'PRODUCTION' ? active.filter((i) => i.kind === 'semi') : active}
                 quantityLabel={doc.doc_type === 'INVENTORY' ? 'По факту' : 'Количество'} />
               <div className="bo-row"><Button kind="primary" disabled={busy} onClick={() => saveDoc(true)}>Провести</Button><Button disabled={busy} onClick={() => saveDoc(false)}>Сохранить черновик</Button></div>

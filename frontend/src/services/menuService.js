@@ -113,6 +113,17 @@ export const menuService = {
   updateKDSItemStatus: (slug, reqId, itemIndex, status) =>
     api.patch(`/restaurants/${slug}/kds/orders/${reqId}/items/${itemIndex}`, { status }),
 
+  getKitchenBoard: (slug) => api.get(`/restaurants/${slug}/kds/board`),
+  getKitchenRecipe: (slug, dishId) => api.get(`/restaurants/${slug}/kds/recipes/${dishId}`),
+
+  // Доставка и самовывоз гостя
+  getDeliveryConfig: (slug) => api.get(`/delivery/${slug}/config`),
+  createDeliveryOrder: (slug, data) => api.post(`/delivery/${slug}/orders`, data),
+  getDeliveryStatus: (token) => api.get(`/delivery/orders/${encodeURIComponent(token)}`),
+
+  // Счётчик посещений для отчётов. Сбой счётчика не должен мешать гостю
+  countUsage: (slug, event) => api.post(`/restaurants/${slug}/usage`, { event }).catch(() => null),
+
   // Smart Table Service (Waiters, Bills, Guest Orders)
   createServiceRequest: (slug, data) => 
     api.post(`/restaurants/${slug}/service-requests`, data),

@@ -38,7 +38,7 @@ async function request(endpoint, options = {}) {
     throw error;
   }
 
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 
 export const api = {

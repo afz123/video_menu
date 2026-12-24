@@ -6,6 +6,7 @@ import { useModules, MODULES } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
 import { OrderStatusTracker } from './OrderStatusTracker';
 import { X, Trash2, Plus, Minus, Send, CheckCircle2, QrCode, Sparkles, RefreshCw, Users, Heart } from 'lucide-react';
+import { DeliveryCheckout, DeliveryStatus, DeliverySwitch, useDelivery } from './DeliveryCheckout';
 import { SmartBillSplitModal } from './SmartBillSplitModal';
 
 const COURSES_OPTIONS = [
@@ -38,7 +39,13 @@ export const CartDrawer = ({
   const coursesEnabled = ui?.kitchen_pacing?.enable_courses_system !== false;
   const [table, setTable] = useState(tableNumber || '');
   const [isEditingTable, setIsEditingTable] = useState(false);
-  const isTableFromQr = Boolean(table);
+  // Именно номер из ссылки: по введённому тексту поле закрывалось бы после первой цифры
+  const isTableFromQr = Boolean(tableNumber);
+  // Гость с подписанным QR уже сидит за столом, доставка ему не нужна
+  const canDeliver = hasModule(MODULES.DELIVERY) && hasModule(MODULES.POS) && cartUI.show_delivery_btn !== false
+    && !cartUI.wishlist_only_mode && !tableSignature;
+  const delivery = useDelivery(restaurantSlug, canDeliver);
+  const [orderKind, setOrderKind] = useState('HALL'); // HALL | DELIVERY | PICKUP
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSentSuccess, setOrderSentSuccess] = useState(false);
   const [sentAsRepeat, setSentAsRepeat] = useState(false);
@@ -372,6 +379,7 @@ export const CartDrawer = ({
           </div>
         ) : cartItems.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
+            {canDeliver && delivery.token && <DeliveryStatus token={delivery.token} currency={activeCurrency} onClear={() => delivery.setToken(null)} />}
             <p style={{ fontSize: '16px', color: '#fff', marginBottom: '6px' }}>В заказе пока пусто</p>
             <p style={{ fontSize: '13px' }}>Листайте меню и нажимайте кнопку «В заказ» под понравившимися блюдами</p>
             {isRepeatOrder && cartUI.show_live_status_tracker !== false && (
@@ -382,7 +390,9 @@ export const CartDrawer = ({
           </div>
         ) : (
           <>
-            {isTableFromQr && !isEditingTable ? (
+            {canDeliver && delivery.token && <DeliveryStatus token={delivery.token} currency={activeCurrency} onClear={() => delivery.setToken(null)} />}
+            {canDeliver && delivery.kinds.length > 0 && <DeliverySwitch kinds={delivery.kinds} value={orderKind} onChange={setOrderKind} />}
+            {orderKind !== 'HALL' ? null : isTableFromQr && !isEditingTable ? (
               <div
                 style={{
                   display: 'flex',
@@ -572,7 +582,7 @@ export const CartDrawer = ({
               ))}
             </div>
 
-            {canFinance && !cartUI.wishlist_only_mode && ((cartUI.show_split_bill !== false) || (cartUI.show_tip_tiers !== false)) && (
+            {orderKind === 'HALL' && canFinance && !cartUI.wishlist_only_mode && ((cartUI.show_split_bill !== false) || (cartUI.show_tip_tiers !== false)) && (
               <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.02)', borderRadius: '12px', padding: '10px 12px', marginBottom: '12px', border: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {cartUI.show_split_bill !== false && (
                   <>
@@ -676,6 +686,10 @@ export const CartDrawer = ({
               </div>
             )}
 
+            {orderKind !== 'HALL' ? (
+              <DeliveryCheckout slug={restaurantSlug} kind={orderKind} config={delivery.config} cartItems={cartItems} currency={activeCurrency}
+                onSent={(order) => { delivery.setToken(order.token); setOrderKind('HALL'); onClearCart(); }} />
+            ) : (
             <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                 <span>{cartUI.wishlist_only_mode ? 'Выбранные блюда:' : 'Блюда:'}</span>
@@ -758,6 +772,7 @@ export const CartDrawer = ({
                 </div>
               )}
             </div>
+            )}
           </>
         )}
       </div>
