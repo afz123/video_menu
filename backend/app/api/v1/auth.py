@@ -13,6 +13,7 @@ from app.models.restaurant import Restaurant
 from app.models.admin_user import AdminUser
 from app.core.security import (
     create_admin_token,
+    decode_admin_token,
     revoke_admin_token,
     is_valid_token,
     get_current_admin,
@@ -40,6 +41,7 @@ class LoginResponse(BaseModel):
     role: str = "superadmin"
     restaurant_id: Optional[int] = None
     restaurant_slug: Optional[str] = None
+    permissions: List[str] = []
     message: str
 
 
@@ -66,6 +68,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
             return LoginResponse(
                 status="success",
                 token=token,
+                permissions=decode_admin_token(token)["permissions"],
                 role="superadmin",
                 message="Авторизация успешна (Владелец сети / SuperAdmin)"
             )
@@ -79,6 +82,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
             return LoginResponse(
                 status="success",
                 token=token,
+                permissions=decode_admin_token(token)["permissions"],
                 role="superadmin",
                 message="Авторизация успешна (Владелец сети / SuperAdmin)"
             )
@@ -103,6 +107,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
             return LoginResponse(
                 status="success",
                 token=token,
+                permissions=decode_admin_token(token)["permissions"],
                 role=user.role,
                 restaurant_id=user.restaurant_id,
                 restaurant_slug=rest.slug if rest else None,
@@ -123,6 +128,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
             return LoginResponse(
                 status="success",
                 token=token,
+                permissions=decode_admin_token(token)["permissions"],
                 role="superadmin",
                 message="Авторизация успешна (Владелец сети / SuperAdmin)"
             )
@@ -150,6 +156,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
                 return LoginResponse(
                     status="success",
                     token=token,
+                    permissions=decode_admin_token(token)["permissions"],
                     role="manager",
                     restaurant_id=rest.id,
                     restaurant_slug=rest.slug,
@@ -166,6 +173,7 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
                 return LoginResponse(
                     status="success",
                     token=token,
+                    permissions=decode_admin_token(token)["permissions"],
                     role="manager",
                     restaurant_id=rest.id,
                     restaurant_slug=rest.slug,

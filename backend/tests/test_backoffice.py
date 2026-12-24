@@ -147,11 +147,11 @@ async def test_kitchen_status_reaches_order_and_time_is_utc(shop, client):
     await shop.put(f"/recipes/{shop.dish_id}", {"station": "BAR", "cook_minutes": 1, "lines": []})
     await shop.order()
     kds = f"/api/v1/restaurants/{shop.slug}/kds/orders"
-    board = (await client.get(kds)).json()
+    board = (await client.get(kds, headers=shop.headers)).json()
     assert {"code": "HOT", "name": "Горячий цех"} in board["stations"]
     ticket = board["orders"][0]
     assert ticket["created_at"].endswith("Z") and ticket["cart_items"][0]["station"] == "BAR"
-    await client.patch(f"{kds}/{ticket['id']}/items/0", json={"status": "READY"})
+    await client.patch(f"{kds}/{ticket['id']}/items/0", json={"status": "READY"}, headers=shop.headers)
     order = (await shop.get("/pos/orders"))[0]
     assert order["items"][0]["status"] == "READY"
     assert (await shop.dashboard())["kitchen"][0]["station"] == "BAR"
@@ -294,3 +294,16 @@ async def test_parallel_payment_charges_once(shop):
     await asyncio.gather(*[shop.order(table="5") for _ in range(6)])
     opened = await shop.get("/pos/orders?status=OPEN")
     assert len(opened) == 1 and len(opened[0]["items"]) == 6
+
+
+@pytest.mark.asyncio
+async def test_login_returns_staff_permissions(shop, client):
+    """Без прав в ответе входа админка прячет от сотрудника вкладку кассы."""
+    name, password = f"ali-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
+    created = await client.post("/api/v1/auth/staff", headers=shop.headers, json={
+        "username": name, "password": password, "role": "waiter",
+        "permissions": ["view_menu", "operate_pos"], "restaurant_slug": shop.slug})
+    assert created.status_code == 200, created.text
+    login = (await client.post("/api/v1/auth/login", json={"username": name, "password": password})).json()
+    assert login["role"] == "waiter"
+    assert login["permissions"] == ["view_menu", "operate_pos"]
