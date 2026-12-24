@@ -10,7 +10,7 @@ while IFS= read -r -d '' f; do
   base="${f##*/}"
   case "$base" in
     .env.example) ;;
-    .env|.env.*|*.pem|*.key|*.p12|id_rsa*|id_ed25519*|*.db|*.db-*|*.sqlite|*.sqlite3|*.log)
+    .env|.env.*|secrets.env|*.pem|*.key|*.p12|id_rsa*|id_ed25519*|*.db|*.db-*|*.sqlite|*.sqlite3|*.log)
       err "файл нельзя публиковать: $f"; continue ;;
   esac
   size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)

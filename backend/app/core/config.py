@@ -1,8 +1,39 @@
+import hashlib
+import logging
 import os
+import secrets
 from pydantic_settings import BaseSettings
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+logger = logging.getLogger("video_menu.config")
+
+DEV_ENVIRONMENTS = ("development", "dev", "test", "testing")
+
+# SHA-256 ключей, которые раньше были значениями по умолчанию в публичном репозитории
+PUBLISHED_KEY_DIGESTS = frozenset({
+    "f7e77cd331e9a419af372f0b39de54c044756963d2ec2edc08e5f9e0f5a8a091",
+    "38ba248532a90ec84b698fcee998948f6929b723997355b82621e4ed09d1e55a",
+})
+
+
+def resolve_signing_key(name: str, value: str, environment: str) -> str:
+    """
+    Возвращает ключ подписи. Без ключа или с опубликованным ключом production не запускается,
+    а в разработке создаётся случайный ключ на время работы процесса.
+    """
+    value = (value or "").strip()
+    is_published = hashlib.sha256(value.encode("utf-8")).hexdigest() in PUBLISHED_KEY_DIGESTS
+    if value and not is_published:
+        return value
+    if environment.lower() not in DEV_ENVIRONMENTS:
+        reason = "опубликован в репозитории" if is_published else "не задан"
+        raise RuntimeError(
+            f"{name} {reason}. Создайте ключи командой deploy/ensure_secrets.sh и перезапустите сервис."
+        )
+    logger.warning(f"{name} не задан: используется временный ключ, после перезапуска он сменится")
+    return secrets.token_hex(32)
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Video Menu Luxury Platform"
@@ -26,11 +57,13 @@ class Settings(BaseSettings):
     DEFAULT_INACTIVITY_SECONDS: int = 45
 
     # Table Security and Anti-spoofing
-    QR_SECRET_KEY: str = os.getenv("QR_SECRET_KEY", "video_menu_luxury_qr_secret_salt_9981")
+    QR_SECRET_KEY: str = ""
+    # Прежний ключ: на время перепечатки QR-кодов ими ещё можно пользоваться
+    QR_SECRET_KEY_PREVIOUS: str = ""
     ENFORCE_TABLE_SIGNATURE: bool = os.getenv("ENFORCE_TABLE_SIGNATURE", "false").lower() in ("true", "1")
 
     # JWT Authentication
-    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "video_menu_secret_jwt_key_2026_super_secure_vault_9981")
+    JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_DAYS: int = int(os.getenv("JWT_EXPIRE_DAYS", "30"))
 
@@ -129,6 +162,10 @@ DEFAULT_UI_CONFIG = {
 }
 
 settings = Settings()
+settings.JWT_SECRET_KEY = resolve_signing_key("JWT_SECRET_KEY", settings.JWT_SECRET_KEY, settings.ENVIRONMENT)
+settings.QR_SECRET_KEY = resolve_signing_key("QR_SECRET_KEY", settings.QR_SECRET_KEY, settings.ENVIRONMENT)
+if settings.QR_SECRET_KEY_PREVIOUS:
+    logger.warning("Действует QR_SECRET_KEY_PREVIOUS: перепечатайте QR-коды столов и удалите этот ключ")
 
 # Ensure directories exist
 settings.STORAGE_DIR.mkdir(parents=True, exist_ok=True)

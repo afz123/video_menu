@@ -239,6 +239,7 @@ def main():
     files_to_upload = [
         (os.path.join(DEPLOY_DIR, "docker-compose.yml"), f"{remote_dir}/docker-compose.yml"),
         (os.path.join(DEPLOY_DIR, "setup.sh"), f"{remote_dir}/setup.sh"),
+        (os.path.join(DEPLOY_DIR, "ensure_secrets.sh"), f"{remote_dir}/ensure_secrets.sh"),
         (IMAGES_TAR, f"{remote_dir}/images.tar.gz")
     ]
 
@@ -261,6 +262,9 @@ def main():
     # 5. Выполнение setup.sh
     print("\n⚙️ Шаг 5: Проверка окружения на сервере (setup.sh)...")
     run_ssh(client, f"cd {remote_dir} && sudo bash setup.sh")
+
+    print("\n🔐 Проверка ключей подписи (secrets.env)...")
+    run_ssh(client, f"cd {remote_dir} && bash ensure_secrets.sh")
 
     # 6. Загрузка образов
     print("\n📦 Шаг 6: Импорт и распаковка Docker-образов на сервере...")

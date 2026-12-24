@@ -31,12 +31,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # JWT_SECRET_KEY и QR_SECRET_KEY: файл создаёт ensure_secrets.sh
+    env_file: secrets.env
     environment:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-videomenu}:${POSTGRES_PASSWORD:-videomenu_prod_secure_2026}@db:5432/${POSTGRES_DB:-videomenu}
       - API_V1_STR=/api/v1
       - ENVIRONMENT=production
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-video_menu_secret_jwt_key_2026_super_secure_vault_9981}
-      - QR_SECRET_KEY=${QR_SECRET_KEY:-video_menu_luxury_qr_secret_salt_9981}
     ports:
       # Порт 8088 не пересекается с 8000 (montem) и 8010 (clinic)
       - "${BACKEND_PORT:-8088}:8088"

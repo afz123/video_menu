@@ -37,6 +37,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# Без явного ENVIRONMENT=development образ работает в защищённом режиме
+ENV ENVIRONMENT=production
+
 COPY --from=builder /install /usr/local
 
 RUN FFMPEG_BIN=$(find /usr/local/lib/python3.11/site-packages/imageio_ffmpeg/binaries -name "ffmpeg*" -type f -perm /111 | head -n 1) && \

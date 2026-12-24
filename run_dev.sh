@@ -120,6 +120,10 @@ else
     source venv/bin/activate
 fi
 
+# Постоянные ключи разработки: без них вход в админку слетает при каждом перезапуске
+bash "$DIR/deploy/ensure_secrets.sh" "$DIR/backend" .env >/dev/null
+
+export ENVIRONMENT="${ENVIRONMENT:-development}"
 export PYTHONPATH="$DIR/backend:$PYTHONPATH"
 setsid "$DIR/backend/venv/bin/uvicorn" app.main:app --reload --reload-dir app --host 0.0.0.0 --port 8088 > "$DIR/logs/backend.log" 2>&1 &
 echo "✅ Бэкенд запущен на http://0.0.0.0:8088"

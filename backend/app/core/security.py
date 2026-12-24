@@ -10,7 +10,7 @@ from typing import Optional, Dict, Any
 import jwt
 from fastapi import HTTPException, Security, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.core.config import settings
+from app.core.config import DEV_ENVIRONMENTS, settings
 
 logger = logging.getLogger("video_menu.security")
 
@@ -24,7 +24,7 @@ MASTER_DEMO_TOKEN = "demo_master_token"
 
 def _is_dev_environment() -> bool:
     env = getattr(settings, "ENVIRONMENT", "production").lower()
-    return env in ("development", "dev", "test", "testing")
+    return env in DEV_ENVIRONMENTS
 
 ALLOW_MASTER_DEMO_TOKEN: bool = _is_dev_environment()
 
@@ -92,9 +92,9 @@ async def verify_password_async(password: str, password_hash: Optional[str]) -> 
     return await asyncio.to_thread(_compute)
 
 
-def generate_table_signature(restaurant_id: int, table: str) -> str:
+def generate_table_signature(restaurant_id: int, table: str, key: Optional[str] = None) -> str:
     """Generates an HMAC-SHA256 16-char hex signature for QR table verification."""
-    secret = settings.QR_SECRET_KEY
+    secret = key or settings.QR_SECRET_KEY
     normalized_table = str(table).strip()
     return hmac.new(
         secret.encode("utf-8"),
@@ -107,8 +107,12 @@ def verify_table_signature(restaurant_id: int, table: str, token: Optional[str])
     """Verifies HMAC digital signature of table number to prevent tampering/spoofing."""
     if not token or not str(token).strip():
         return False
-    expected = generate_table_signature(restaurant_id, str(table).strip())
-    return hmac.compare_digest(expected, str(token).strip())
+    provided = str(token).strip().encode("utf-8")
+    keys = [settings.QR_SECRET_KEY, settings.QR_SECRET_KEY_PREVIOUS]
+    return any(
+        hmac.compare_digest(generate_table_signature(restaurant_id, table, key).encode("utf-8"), provided)
+        for key in keys if key
+    )
 
 
 class AdminSession(str):

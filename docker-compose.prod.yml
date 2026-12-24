@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-videomenu_secure_pass_99}
       POSTGRES_DB: ${POSTGRES_DB:-videomenu}
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -26,9 +26,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # JWT_SECRET_KEY и QR_SECRET_KEY: файл создаёт deploy/ensure_secrets.sh
+    env_file: deploy/secrets.env
     environment:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-videomenu}:${POSTGRES_PASSWORD:-videomenu_secure_pass_99}@db:5432/${POSTGRES_DB:-videomenu}
       - API_V1_STR=/api/v1
+      - ENVIRONMENT=production
     ports:
       - "8088:8088"
     volumes:

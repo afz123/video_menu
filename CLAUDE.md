@@ -13,6 +13,7 @@
 | PostgreSQL 16 | 5435 | контейнер `video_menu_postgres`; при недоступности — SQLite `backend/storage/videomenu.db` |
 
 - Запуск: `./run_dev.sh` (сначала останавливает процессы на 3033, 8088, 3000, 8000, 3010, 8010).
+- Ключи `JWT_SECRET_KEY` и `QR_SECRET_KEY` создаёт `deploy/ensure_secrets.sh` (на сервере — `secrets.env`, локально — `backend/.env`). В production без них бэкенд не запускается.
 - Все проверки: `scripts/check.sh` (pytest, vitest и сборка параллельно, на временной БД).
 - Не запускай `pytest` напрямую без переопределения БД и storage: тесты пишут в рабочую базу и в `backend/storage/videos/`.
 

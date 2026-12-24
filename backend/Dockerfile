@@ -9,6 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# Без явного ENVIRONMENT=development образ работает в защищённом режиме
+ENV ENVIRONMENT=production
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
