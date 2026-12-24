@@ -116,6 +116,7 @@ class AdminSession(str):
     permissions: list = []
     restaurant_id: Optional[int] = None
     restaurant_slug: Optional[str] = None
+    username: Optional[str] = None
 
     def __new__(
         cls,
@@ -123,13 +124,15 @@ class AdminSession(str):
         role: str = "superadmin",
         permissions: Optional[list] = None,
         restaurant_id: Optional[int] = None,
-        restaurant_slug: Optional[str] = None
+        restaurant_slug: Optional[str] = None,
+        username: Optional[str] = None
     ):
         instance = super().__new__(cls, token)
         instance.role = role
         instance.permissions = permissions or []
         instance.restaurant_id = restaurant_id
         instance.restaurant_slug = restaurant_slug
+        instance.username = username
         return instance
 
 def check_permission(admin: Any, required_perm: str):
@@ -155,7 +158,8 @@ def create_admin_token(
     role: str = "superadmin",
     permissions: Optional[list] = None,
     restaurant_id: Optional[int] = None,
-    restaurant_slug: Optional[str] = None
+    restaurant_slug: Optional[str] = None,
+    username: Optional[str] = None
 ) -> str:
     """
     Creates a stateless cryptographically signed JWT token with standard claims.
@@ -170,6 +174,7 @@ def create_admin_token(
         "permissions": permissions or (["*"] if role == "superadmin" else ["view_menu", "toggle_stop_list", "resolve_requests"]),
         "restaurant_id": restaurant_id,
         "restaurant_slug": restaurant_slug,
+        "username": username,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp())
     }
@@ -219,7 +224,8 @@ def get_admin_session(token: str) -> Optional[AdminSession]:
         role=payload.get("role", "superadmin"),
         permissions=payload.get("permissions", []),
         restaurant_id=payload.get("restaurant_id"),
-        restaurant_slug=payload.get("restaurant_slug")
+        restaurant_slug=payload.get("restaurant_slug"),
+        username=payload.get("username")
     )
 
 

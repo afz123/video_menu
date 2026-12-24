@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { menuService } from '../../services/menuService';
+import { minutesSince } from '../backoffice/format';
 import { useUI } from '../../context/UIConfigContext';
 import { AdminLogin } from '../admin/AdminLogin';
 import { kdsAccessMessage } from './access';
@@ -13,6 +14,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
   const ui = useUI();
   const kdsUI = ui?.kds || {};
   const [orders, setOrders] = useState([]);
+  const [stations, setStations] = useState(null); // цеха ресторана из параметров учёта
   const [activeDepartment, setActiveDepartment] = useState('ALL'); // 'ALL' | 'HOT' | 'COLD' | 'BAR'
   const soundConfigEnabled = kdsUI.sound_alerts_enabled !== false;
   const [isSoundOn, setIsSoundOn] = useState(() => soundConfigEnabled);
@@ -91,6 +93,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
           }
           setKdsEnabled(true);
           if (kdsRes.restaurant_name) setRestaurantName(kdsRes.restaurant_name);
+          setStations(kdsRes.stations?.length ? kdsRes.stations.map((s) => ({ id: s.code, label: s.name })) : null);
           if (kdsRes.kds_config?.alert_critical_delay_minutes) {
             setAlertCriticalMinutes(kdsRes.kds_config.alert_critical_delay_minutes);
           }
@@ -142,13 +145,12 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
 
   // Elapsed minutes since order creation
   const getElapsedMinutes = (createdAt) => {
-    if (!createdAt) return 0;
-    const diffMs = Date.now() - new Date(createdAt).getTime();
-    return Math.max(0, Math.floor(diffMs / 60000));
+    return minutesSince(createdAt);
   };
 
   // Helper to determine department of an item
   const getItemDepartment = (item) => {
+    if (item.station) return item.station; // цех из техкарты; дальше — догадка по названию
     const name = (item.name || '').toLowerCase();
     const course = (item.course || '').toLowerCase();
 
@@ -220,9 +222,10 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
     if (activeDepartment === 'ALL') return orders;
     return orders
       .map((ord) => {
-        const matchingItems = (ord.cart_items || []).filter(
-          (item) => getItemDepartment(item) === activeDepartment
-        );
+        // Индекс в исходном тикете: после фильтра порядковый номер указывал бы на чужое блюдо
+        const matchingItems = (ord.cart_items || [])
+          .map((item, index) => ({ ...item, ticketIndex: index }))
+          .filter((item) => getItemDepartment(item) === activeDepartment);
         return {
           ...ord,
           cart_items: matchingItems,
@@ -390,9 +393,11 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
         }}>
           {[
             { id: 'ALL', label: 'Все цеха' },
-            { id: 'HOT', label: '🥩 Горячий цех' },
-            { id: 'COLD', label: '🥗 Холодный цех' },
-            { id: 'BAR', label: '🍷 Бар' }
+            ...(stations || [
+              { id: 'HOT', label: '🥩 Горячий цех' },
+              { id: 'COLD', label: '🥗 Холодный цех' },
+              { id: 'BAR', label: '🍷 Бар' }
+            ])
           ].map((tab) => {
             const isSelected = activeDepartment === tab.id;
             return (
@@ -535,7 +540,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
             const badgeColor = isLate ? '#f87171' : isWarning ? '#fbbf24' : '#60a5fa';
 
             const items = order.cart_items || [];
-            const allItemsReady = items.length > 0 && items.every((i) => i.status === 'READY');
+            const allItemsReady = items.length > 0 && items.every((i) => i.status === 'READY' || i.status === 'CANCELLED');
 
             return (
               <div
@@ -611,12 +616,14 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                 }}>
                   {items.map((item, idx) => {
                     const isReady = item.status === 'READY';
+                    const isCancelled = item.status === 'CANCELLED';
 
                     return (
                       <div
                         key={idx}
-                        onClick={() => handleToggleItemReady(order.id, idx)}
+                        onClick={() => !isCancelled && handleToggleItemReady(order.id, item.ticketIndex ?? idx)}
                         style={{
+                          opacity: isCancelled ? 0.45 : 1,
                           backgroundColor: isReady ? 'rgba(16, 185, 129, 0.12)' : '#1a1d2c',
                           border: isReady ? '1px solid #10b981' : '1px solid #272d42',
                           borderRadius: '12px',
@@ -647,7 +654,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                               color: isReady ? '#86efac' : '#fff',
                               textDecoration: isReady ? 'line-through' : 'none'
                             }}>
-                              {item.name}
+                              {isCancelled ? `ОТМЕНА: ${item.name}` : item.name}
                             </span>
                           </div>
 

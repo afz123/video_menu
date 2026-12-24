@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Body
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_admin, check_restaurant_access, check_permission
 from app.models.dish import Dish
+from app.models.operations import DishProduction
 from app.models.media import MediaAsset
 from app.models.category import Category
 from app.schemas.dish import DishCreate, DishUpdate, DishResponse, DishReorderItem
@@ -176,6 +177,8 @@ async def toggle_stop_list(
     check_restaurant_access(current_admin, dish.restaurant_id)
 
     dish.is_available = not dish.is_available
+    # Ручное решение важнее автостопа: иначе приход сырья вернул бы в продажу блюдо, снятое человеком
+    await db.execute(update(DishProduction).where(DishProduction.dish_id == dish.id).values(auto_stopped=False))
     await db.commit()
     return {
         "id": dish.id, 

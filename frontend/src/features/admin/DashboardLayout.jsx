@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { GoldButton } from '../../components/ui/GoldButton';
 import { DishFormModal } from './DishFormModal';
@@ -12,8 +12,9 @@ import { UIConfigManager } from './UIConfigManager';
 import { ReservationManager } from './ReservationManager';
 import { LicenseModuleManager } from './LicenseModuleManager';
 import { StaffManager } from './StaffManager';
+import { BACKOFFICE_TABS, canOpen } from '../backoffice';
 import { useUI } from '../../context/UIConfigContext';
-import { MODULES } from '../../context/ModuleContext';
+import { DEFAULT_MODULES } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -45,8 +46,16 @@ import {
   ShieldCheck,
   Users,
   Archive,
-  RefreshCw
+  RefreshCw,
+  BarChart3,
+  Banknote,
+  Truck,
+  Package,
+  BookOpen,
+  Wallet
 } from 'lucide-react';
+
+const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet };
 
 export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
@@ -207,7 +216,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
     setIsAuthenticated(false);
   };
 
-  const enabledModules = restaurant?.enabled_modules || Object.values(MODULES);
+  const enabledModules = restaurant?.enabled_modules || DEFAULT_MODULES;
   const hasModule = (key) => enabledModules.includes(key);
 
   // Права доступа: вкладка лицензий доступна только владельцу платформы (SuperAdmin)
@@ -218,6 +227,13 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const effectiveUI = restaurant?.theme_config?.ui_config || restaurant?.ui_config || ui || {};
   const adminTabsUI = effectiveUI?.admin_tabs || {};
 
+  let adminPermissions = [];
+  try {
+    adminPermissions = JSON.parse(sessionStorage.getItem('admin_session_permissions')) || [];
+  } catch (_) { /* повреждённая запись: остаются только права роли */ }
+  const canOpenBackoffice = (tab) =>
+    hasModule(tab.module) && adminTabsUI[tab.flag] !== false && canOpen(tab, currentAdminRole, adminPermissions);
+
   const AVAILABLE_TABS = [
     {
       id: 'dishes',
@@ -226,6 +242,12 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       count: allDishes.length,
       enabled: adminTabsUI.show_dishes_tab !== false
     },
+    ...BACKOFFICE_TABS.map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      icon: BACKOFFICE_ICONS[tab.id],
+      enabled: canOpenBackoffice(tab)
+    })),
     {
       id: 'reservations',
       label: 'Бронирование столов',
@@ -1219,6 +1241,13 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       {activeTab === 'staff' && adminTabsUI.show_staff_tab !== false && (
         <StaffManager restaurantSlug={selectedSlug} />
       )}
+
+      {BACKOFFICE_TABS.filter((tab) => tab.id === activeTab && canOpenBackoffice(tab))
+        .map(({ id, Component }) => (
+          <Suspense key={`${id}-${selectedSlug}`} fallback={<p style={{ color: 'var(--text-muted)' }}>Загрузка…</p>}>
+            <Component slug={selectedSlug} dishes={allDishes} currency={restaurant?.currency} />
+          </Suspense>
+        ))}
 
       {activeTab === 'licenses' && isSuperAdmin && (
         <LicenseModuleManager restaurant={restaurant} onSaved={loadMenu} />
