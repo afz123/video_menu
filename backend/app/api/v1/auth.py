@@ -29,6 +29,39 @@ from app.core.security import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+async def find_restaurant_manager(db: AsyncSession, restaurant_id: int) -> Optional[AdminUser]:
+    """Управляющий ресторана. Без отбора по роли «первым сотрудником» мог оказаться официант."""
+    result = await db.execute(
+        select(AdminUser)
+        .where(AdminUser.restaurant_id == restaurant_id, AdminUser.role == "manager")
+        .order_by(AdminUser.is_active.desc(), AdminUser.id)
+    )
+    return result.scalars().first()
+
+
+def check_staff_change(
+    admin: AdminSession,
+    current_role: Optional[str] = None,
+    new_role: Optional[str] = None,
+    new_permissions: Optional[List[str]] = None
+):
+    """
+    Право manage_staff не поднимает выше собственного уровня: владельца сети назначает только владелец,
+    управляющих — управляющий, а выдать можно лишь те права, которые есть у самого сотрудника.
+    """
+    if admin.role == "superadmin":
+        return
+    roles = {current_role, new_role}
+    if "superadmin" in roles:
+        raise HTTPException(status_code=403, detail="Роль владельца сети может назначить только владелец сети")
+    if admin.role == "manager":
+        return
+    if "manager" in roles:
+        raise HTTPException(status_code=403, detail="Учётную запись управляющего может менять только управляющий")
+    if "*" not in admin.permissions and set(new_permissions or []) - set(admin.permissions):
+        raise HTTPException(status_code=403, detail="Нельзя выдать права, которых нет у вас")
+
+
 class LoginRequest(BaseModel):
     password: str
     username: Optional[str] = None
@@ -138,14 +171,8 @@ async def admin_login(data: LoginRequest, db: AsyncSession = Depends(get_db)):
         res = await db.execute(select(Restaurant).where(Restaurant.slug == data.slug.strip()))
         rest = res.scalar_one_or_none()
         if rest:
-            mgr_res = await db.execute(
-                select(AdminUser).where(
-                    AdminUser.restaurant_id == rest.id,
-                    AdminUser.is_active == True
-                )
-            )
-            mgr = mgr_res.scalars().first()
-            if mgr and mgr.password_hash and (await verify_password_async(pwd, mgr.password_hash)):
+            mgr = await find_restaurant_manager(db, rest.id)
+            if mgr and mgr.is_active and mgr.password_hash and (await verify_password_async(pwd, mgr.password_hash)):
                 token = create_admin_token(
                     role="manager",
                     permissions=mgr.permissions or ["*"],
@@ -215,8 +242,7 @@ async def change_admin_password(
         rest.admin_password_hash = new_hash
 
         # Синхронизация с таблицей admin_users
-        mgr_res = await db.execute(select(AdminUser).where(AdminUser.restaurant_id == rest.id))
-        mgr_user = mgr_res.scalars().first()
+        mgr_user = await find_restaurant_manager(db, rest.id)
         if not mgr_user:
             mgr_user = AdminUser(
                 username=f"manager_{rest.slug}",
@@ -235,6 +261,10 @@ async def change_admin_password(
             "message": f"Пароль управляющего для '{rest.name}' успешно обновлен!"
         }
 
+    # Дальше — сброс пароля любого ресторана без старого пароля: только владелец сети
+    if current_admin.role != "superadmin":
+        raise HTTPException(status_code=403, detail="Пароль управляющего может сменить только сам управляющий или владелец сети")
+
     # If superadmin changing a specific restaurant's password
     if data.restaurant_slug:
         res = await db.execute(select(Restaurant).where(Restaurant.slug == data.restaurant_slug.strip()))
@@ -244,8 +274,7 @@ async def change_admin_password(
         new_hash = await hash_password_async(new_p)
         target_rest.admin_password_hash = new_hash
 
-        mgr_res = await db.execute(select(AdminUser).where(AdminUser.restaurant_id == target_rest.id))
-        mgr_user = mgr_res.scalars().first()
+        mgr_user = await find_restaurant_manager(db, target_rest.id)
         if not mgr_user:
             mgr_user = AdminUser(
                 username=f"manager_{target_rest.slug}",
@@ -334,6 +363,7 @@ async def create_staff_member(
     if not rest:
         raise HTTPException(status_code=404, detail="Заведение не найдено")
     check_restaurant_access(current_admin, rest.id)
+    check_staff_change(current_admin, new_role=data.role, new_permissions=data.permissions)
 
     # Проверка уникальности логина
     exists = (await db.execute(select(AdminUser).where(AdminUser.username == data.username.strip()))).scalar_one_or_none()
@@ -374,6 +404,7 @@ async def update_staff_member(
     if not user:
         raise HTTPException(status_code=404, detail="Сотрудник не найден")
     check_restaurant_access(current_admin, user.restaurant_id)
+    check_staff_change(current_admin, user.role, data.role, data.permissions)
 
     if data.role is not None:
         user.role = data.role
@@ -408,6 +439,7 @@ async def delete_staff_member(
     if not user:
         raise HTTPException(status_code=404, detail="Сотрудник не найден")
     check_restaurant_access(current_admin, user.restaurant_id)
+    check_staff_change(current_admin, user.role)
     await db.delete(user)
     await db.commit()
     return {"status": "deleted", "id": user_id}

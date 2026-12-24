@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { menuService } from '../../services/menuService';
 import { minutesSince } from '../backoffice/format';
 import { useUI } from '../../context/UIConfigContext';
+import { AdminLogin } from '../admin/AdminLogin';
+import { kdsAccessMessage } from './access';
 import { 
   Flame, Utensils, CheckCircle2, Clock, AlertTriangle, 
   Volume2, VolumeX, ArrowRight, RefreshCw, ChefHat, BellRing,
@@ -18,6 +20,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
   const [isSoundOn, setIsSoundOn] = useState(() => soundConfigEnabled);
   const [isLoading, setIsLoading] = useState(true);
   const [kdsEnabled, setKdsEnabled] = useState(true);
+  const [accessMessage, setAccessMessage] = useState(null); // не null — нужен вход сотрудника
   const [restaurantName, setRestaurantName] = useState('');
   const [completedOrders, setCompletedOrders] = useState([]);
   const [showArchive, setShowArchive] = useState(false);
@@ -104,6 +107,12 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
           return;
         }
       } catch (kdsErr) {
+        const denied = kdsAccessMessage(kdsErr);
+        if (denied) {
+          setOrders([]);
+          setAccessMessage(denied);
+          return;
+        }
         console.warn('Dedicated KDS endpoint fallback to service-requests:', kdsErr);
       }
 
@@ -126,12 +135,13 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
   };
 
   useEffect(() => {
+    if (accessMessage) return undefined; // ждём входа, опрос не нужен
     fetchOrders();
     const interval = setInterval(() => {
       fetchOrders(true);
     }, 4500); // Poll every 4.5 seconds
     return () => clearInterval(interval);
-  }, [restaurantSlug]);
+  }, [restaurantSlug, accessMessage]);
 
   // Elapsed minutes since order creation
   const getElapsedMinutes = (createdAt) => {
@@ -224,6 +234,18 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
       })
       .filter((ord) => ord.cart_items.length > 0);
   }, [orders, activeDepartment]);
+
+  if (accessMessage) {
+    return (
+      <AdminLogin
+        restaurantSlug={restaurantSlug}
+        title="Экран кухни"
+        description={accessMessage}
+        submitLabel="Открыть заказы"
+        onAuthenticated={() => setAccessMessage(null)}
+      />
+    );
+  }
 
   // Graceful Degradation: If KDS module is disabled in admin
   if (!kdsEnabled) {

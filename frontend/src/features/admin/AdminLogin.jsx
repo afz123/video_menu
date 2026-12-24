@@ -4,7 +4,13 @@ import { GoldButton } from '../../components/ui/GoldButton';
 import { menuService } from '../../services/menuService';
 import { Lock, Eye, EyeOff, ArrowRight, ArrowLeft, User } from 'lucide-react';
 
-export const AdminLogin = ({ onAuthenticated, restaurantSlug = 'asr-royale' }) => {
+export const AdminLogin = ({
+  onAuthenticated,
+  restaurantSlug = 'asr-royale',
+  title = 'Панель Управления',
+  description = 'Введите учетные данные для входа в панель управления рестораном',
+  submitLabel = 'Войти в панель'
+}) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -99,11 +105,11 @@ export const AdminLogin = ({ onAuthenticated, restaurantSlug = 'asr-royale' }) =
           </div>
 
           <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '30px', color: '#fff', margin: '0 0 8px', fontWeight: '600' }}>
-            Панель Управления
+            {title}
           </h2>
 
           <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: '0 0 28px', lineHeight: '1.5' }}>
-            Введите учетные данные для входа в панель управления рестораном
+            {description}
           </p>
 
           {error && (
@@ -212,7 +218,7 @@ export const AdminLogin = ({ onAuthenticated, restaurantSlug = 'asr-royale' }) =
               icon={ArrowRight}
               style={{ width: '100%', justifyContent: 'center' }}
             >
-              {isLoading ? 'Проверка...' : 'Войти в панель'}
+              {isLoading ? 'Проверка...' : submitLabel}
             </GoldButton>
           </form>
 

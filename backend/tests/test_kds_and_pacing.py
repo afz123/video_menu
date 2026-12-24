@@ -22,7 +22,7 @@ async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers)
     )
 
     # When disabled, KDS returns kds_enabled=False
-    res = await client.get(f"/api/v1/restaurants/{slug}/kds/orders")
+    res = await client.get(f"/api/v1/restaurants/{slug}/kds/orders", headers=admin_headers)
     assert res.status_code == 200
     data = res.json()
     assert data["kds_enabled"] is False
@@ -72,7 +72,7 @@ async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers)
     order_id = order_res.json()["id"]
 
     # 5. Now KDS endpoint returns the order for kitchen tablet
-    kds_orders_res = await client.get(f"/api/v1/restaurants/{slug}/kds/orders")
+    kds_orders_res = await client.get(f"/api/v1/restaurants/{slug}/kds/orders", headers=admin_headers)
     assert kds_orders_res.status_code == 200
     kds_data = kds_orders_res.json()
     assert kds_data["kds_enabled"] is True
@@ -86,7 +86,8 @@ async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers)
     # 6. Item status toggle: Mark tartare as READY
     item_res = await client.patch(
         f"/api/v1/restaurants/{slug}/kds/orders/{order_id}/items/1",
-        json={"status": "READY"}
+        json={"status": "READY"},
+        headers=admin_headers
     )
     assert item_res.status_code == 200
     assert item_res.json()["item_status"] == "READY"
@@ -97,7 +98,8 @@ async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers)
         mock_tg.return_value = True
         status_res = await client.patch(
             f"/api/v1/restaurants/{slug}/kds/orders/{order_id}/status",
-            json={"status": "COMPLETED", "chef_name": "Шеф Далер"}
+            json={"status": "COMPLETED", "chef_name": "Шеф Далер"},
+            headers=admin_headers
         )
         assert status_res.status_code == 200
         assert status_res.json()["new_status"] == "COMPLETED"
