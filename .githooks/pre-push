@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Запрещает удалять и переписывать main, прогоняет проверки, если менялся не только текст.
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+need_checks=0
+while read -r _ local_sha remote_ref remote_sha; do
+  if [[ "$local_sha" =~ ^0+$ ]]; then
+    [[ "$remote_ref" == refs/heads/main ]] && { echo "✗ pre-push: удаление main запрещено" >&2; exit 1; }
+    continue
+  fi
+  if [[ "$remote_sha" =~ ^0+$ ]]; then
+    base=$(git merge-base "$local_sha" origin/main 2>/dev/null || git hash-object -t tree /dev/null)
+  else
+    base="$remote_sha"
+    if [[ "$remote_ref" == refs/heads/main ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "✗ pre-push: переписывание истории main запрещено" >&2; exit 1
+    fi
+  fi
+  files=$(git diff --name-only "$base" "$local_sha") || need_checks=1
+  grep -qvE '\.md$|^$' <<<"$files" && need_checks=1
+done
+(( need_checks )) || exit 0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+"$ROOT/scripts/check.sh" >&2 || { echo "✗ pre-push: проверки не прошли, push отменён" >&2; exit 1; }

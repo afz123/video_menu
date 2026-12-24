@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Формат: тип(область): суть
+first=$(grep -v '^#' "$1" | head -n1)
+re='^(feat|fix|refactor|perf|docs|test|chore|build|ci|style|revert)(\([^)]+\))?!?: .+|^(Merge|Revert|fixup!|squash!) '
+[[ "$first" =~ $re ]] && exit 0
+echo "✗ commit-msg: нужен формат «тип(область): суть», например: fix(cart): учёт нулевого сбора" >&2
+exit 1

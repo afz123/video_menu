@@ -77,3 +77,6 @@ Thumbs.db
 
 .env.deploy
 images.tar.gz
+
+# Claude Code: личные настройки
+.claude/settings.local.json
