@@ -8,6 +8,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import { UIConfigProvider } from './context/UIConfigContext';
 import { DEFAULT_MODULES, ModuleProvider, MODULES } from './context/ModuleContext';
 import { menuService } from './services/menuService';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
@@ -144,7 +145,7 @@ export default function App() {
       <ThemeProvider>
         <UIConfigProvider>
           <ModuleProvider>
-            <DashboardLayout defaultSlug={slug} />
+            <ErrorBoundary><DashboardLayout defaultSlug={slug} /></ErrorBoundary>
           </ModuleProvider>
         </UIConfigProvider>
       </ThemeProvider>
@@ -162,7 +163,7 @@ export default function App() {
         <UIConfigProvider customConfig={restaurant.ui_config || restaurant.theme?.ui_config}>
           <ModuleProvider enabledModules={enabledModules}>
             {hasKds ? (
-              <KDSLayout restaurantSlug={slug} />
+              <ErrorBoundary autoReload><KDSLayout restaurantSlug={slug} /></ErrorBoundary>
             ) : (
               <ModuleDisabledScreen
                 moduleTitle="Кухонный монитор (KDS)"
@@ -188,7 +189,9 @@ export default function App() {
               defaultLocale={restaurant.default_locale || 'ru'}
             >
               {hasKiosk ? (
-                <KioskContainer restaurantData={{ ...restaurant, categories: restaurantData?.categories }} onRefresh={refreshMenu} />
+                <ErrorBoundary autoReload>
+                  <KioskContainer restaurantData={{ ...restaurant, categories: restaurantData?.categories }} onRefresh={refreshMenu} />
+                </ErrorBoundary>
               ) : (
                 <ModuleDisabledScreen
                   moduleTitle="Smart Interactive Kiosk"
@@ -212,7 +215,7 @@ export default function App() {
             supportedLocales={restaurant.supported_locales || ['ru', 'en', 'tj']}
             defaultLocale={restaurant.default_locale || 'ru'}
           >
-            <MobileFeed restaurantData={restaurantData} />
+            <ErrorBoundary><MobileFeed restaurantData={restaurantData} /></ErrorBoundary>
           </LanguageProvider>
         </ModuleProvider>
       </UIConfigProvider>

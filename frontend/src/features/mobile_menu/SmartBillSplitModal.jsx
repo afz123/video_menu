@@ -1,5 +1,8 @@
 import React, { useState, useMemo } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
 import { X, UserPlus, Check, Users, Sparkles, Copy, Trash2, Edit2, CheckCheck } from 'lucide-react';
+
+const money = (value) => Math.round(value * 100) / 100;
 
 export const SmartBillSplitModal = ({
   cartItems = [],
@@ -8,10 +11,11 @@ export const SmartBillSplitModal = ({
   tipPercent = 0,
   onClose
 }) => {
+  const { t, say } = useLanguage();
   // Список гостей за столом (по умолчанию 2 человека)
   const [guests, setGuests] = useState([
-    { id: 'g1', name: 'Гость 1' },
-    { id: 'g2', name: 'Гость 2' }
+    { id: 'g1', name: say('Гость {n}', { n: 1 }) },
+    { id: 'g2', name: say('Гость {n}', { n: 2 }) }
   ]);
 
   const [activeGuestId, setActiveGuestId] = useState('g1');
@@ -28,9 +32,7 @@ export const SmartBillSplitModal = ({
     const list = [];
     cartItems.forEach((item, itemIdx) => {
       const qty = item.quantity || 1;
-      const baseName = typeof item.dish?.name === 'object'
-        ? (item.dish.name.ru || Object.values(item.dish.name)[0] || 'Блюдо')
-        : (item.dish?.name || item.name || 'Блюдо');
+      const baseName = t(item.dish?.name || item.name, say('Блюдо'));
       
       // Безопасное извлечение имени опции из любой схемы модификатора
       const optionsText = item.chosenOptions?.length
@@ -55,7 +57,7 @@ export const SmartBillSplitModal = ({
   const handleAddGuest = () => {
     if (guests.length >= 8) return;
     const nextNum = guests.length + 1;
-    const newGuest = { id: `g${Date.now()}`, name: `Гость ${nextNum}` };
+    const newGuest = { id: `g${Date.now()}`, name: say('Гость {n}', { n: nextNum }) };
     setGuests([...guests, newGuest]);
     setActiveGuestId(newGuest.id);
   };
@@ -155,7 +157,7 @@ export const SmartBillSplitModal = ({
         service,
         tip,
         itemsCount: guestTotals[g.id]?.itemsCount || 0,
-        total: Math.round(total)
+        total: Math.round(total * 100) / 100
       };
     });
 
@@ -170,28 +172,26 @@ export const SmartBillSplitModal = ({
   // Копирование сводки счета в буфер обмена для отправки в групповой чат
   const handleCopySummary = () => {
     const lines = [
-      '🧾 РАСЧЕТ СЧЕТА (Кто что ел + Общий стол):',
-      '────────────────────────────'
+      say('Счёт по гостям')
     ];
 
     calculation.breakdown.forEach((g) => {
       lines.push(
-        `• ${g.name}: ${g.total} ${currency} (личные: ${g.personal} + общий стол: ${Math.round(g.shared)})`
+        `${g.name}: ${g.total} ${currency}`
       );
     });
 
     if (calculation.sharedPoolTotal > 0) {
-      lines.push('────────────────────────────');
       lines.push(
-        `👥 Общий стол: ${calculation.sharedPoolTotal} ${currency} (${Math.round(calculation.sharedPerPerson)} ${currency}/чел)`
+        `${say('Общие блюда')}: ${money(calculation.sharedPoolTotal)} ${currency}`
       );
     }
 
     if (serviceChargePercent > 0 || tipPercent > 0) {
       const extras = [];
-      if (serviceChargePercent > 0) extras.push(`обслуживание ${serviceChargePercent}%`);
-      if (tipPercent > 0) extras.push(`чаевые ${tipPercent}%`);
-      lines.push(`Включено: ${extras.join(' + ')}`);
+      if (serviceChargePercent > 0) extras.push(say('Обслуживание {n}%', { n: serviceChargePercent }));
+      if (tipPercent > 0) extras.push(say('Чаевые {n}%', { n: tipPercent }));
+      lines.push(extras.join(', '));
     }
 
     const textToCopy = lines.join('\n');
@@ -241,19 +241,19 @@ export const SmartBillSplitModal = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Sparkles size={13} color="var(--accent-gold)" />
               <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                Раздельный счет
+                {say('Раздельный счёт')}
               </span>
             </div>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '22px', color: '#fff', margin: '2px 0 0' }}>
-              Кто что ел?
+              {say('Кто что ел')}
             </h2>
             <p style={{ fontSize: '12px', color: 'rgba(255, 255, 255, 0.55)', margin: '2px 0 0' }}>
-              Отметьте личные блюда каждого гостя — остальное разделится поровну
+              {say('Отметьте блюда каждого гостя. Остальное разделится поровну.')}
             </p>
           </div>
           <button
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={say('Закрыть')}
             style={{
               background: 'rgba(255, 255, 255, 0.08)',
               border: 'none',
@@ -327,7 +327,7 @@ export const SmartBillSplitModal = ({
                   />
                 ) : (
                   <span
-                    title="Двойной клик для смены имени"
+                    title={say('Изменить имя')}
                     onDoubleClick={(e) => handleStartRename(g, e)}
                   >
                     {g.name}
@@ -345,7 +345,7 @@ export const SmartBillSplitModal = ({
                     fontWeight: '800'
                   }}
                 >
-                  {assignedCount} поз.
+                  {say('Блюд: {n}', { n: assignedCount })}
                 </span>
 
                 {/* Иконка переименования */}
@@ -353,7 +353,7 @@ export const SmartBillSplitModal = ({
                   <button
                     type="button"
                     onClick={(e) => handleStartRename(g, e)}
-                    title="Изменить имя"
+                    title={say('Изменить имя')}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -374,7 +374,7 @@ export const SmartBillSplitModal = ({
                   <button
                     type="button"
                     onClick={(e) => handleRemoveGuest(g.id, e)}
-                    title="Удалить участника"
+                    title={say('Убрать гостя')}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -414,7 +414,7 @@ export const SmartBillSplitModal = ({
               }}
             >
               <UserPlus size={14} />
-              <span>+ Гость</span>
+              <span>{say('Добавить гостя')}</span>
             </button>
           )}
         </div>
@@ -435,9 +435,7 @@ export const SmartBillSplitModal = ({
           }}
         >
           <div>
-            👉 Выберите блюда <b>{activeGuest?.name}</b>. Блюда с пометкой{' '}
-            <span style={{ color: 'var(--accent-gold)', fontWeight: '700' }}>«Общее»</span>{' '}
-            разделятся поровну.
+            {say('Отметьте блюда: {n}', { n: activeGuest?.name })}
           </div>
           {Object.keys(itemAssignments).length > 0 && (
             <button
@@ -454,7 +452,7 @@ export const SmartBillSplitModal = ({
                 marginLeft: '8px'
               }}
             >
-              Сбросить всё
+              {say('Сбросить')}
             </button>
           )}
         </div>
@@ -519,15 +517,15 @@ export const SmartBillSplitModal = ({
                   <div style={{ fontSize: '11px', marginTop: '3px' }}>
                     {isShared ? (
                       <span style={{ color: 'var(--accent-gold)', fontWeight: '600' }}>
-                        👥 Общий стол (поровну на всех)
+                        {say('Общее, поровну')}
                       </span>
                     ) : isMine ? (
                       <span style={{ color: '#4ade80', fontWeight: '700' }}>
-                        ✓ Выбрано: {activeGuest?.name}
+                        {say('Выбрал: {n}', { n: activeGuest?.name })}
                       </span>
                     ) : (
                       <span style={{ color: 'var(--text-muted)' }}>
-                        В чеке: <strong>{ownerName}</strong> (нажмите, чтобы забрать)
+                        {say('Выбрал: {n}', { n: ownerName })}
                       </span>
                     )}
                   </div>
@@ -535,7 +533,7 @@ export const SmartBillSplitModal = ({
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
                   <span style={{ fontSize: '14px', fontWeight: '700', color: 'var(--accent-gold)' }}>
-                    {item.price} {currency}
+                    {money(item.price)} {currency}
                   </span>
 
                   {/* Чекбокс индикатор */}
@@ -580,9 +578,9 @@ export const SmartBillSplitModal = ({
                 letterSpacing: '0.05em'
               }}
             >
-              Итог к оплате по персонам
-              {serviceChargePercent > 0 && ` (сервис ${serviceChargePercent}%)`}
-              {tipPercent > 0 && ` (+ чай ${tipPercent}%)`}:
+              {say('К оплате')}
+              {serviceChargePercent > 0 && ` (${say('Обслуживание {n}%', { n: serviceChargePercent })})`}
+              {tipPercent > 0 && ` (${say('Чаевые {n}%', { n: tipPercent })})`}:
             </span>
             <button
               type="button"
@@ -602,7 +600,7 @@ export const SmartBillSplitModal = ({
               }}
             >
               {copied ? <CheckCheck size={12} /> : <Copy size={12} />}
-              <span>{copied ? 'Скопировано!' : 'Копировать в чат'}</span>
+              <span>{say(copied ? 'Скопировано' : 'Скопировать')}</span>
             </button>
           </div>
 
@@ -634,7 +632,7 @@ export const SmartBillSplitModal = ({
                   {g.total} {currency}
                 </div>
                 <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.45)', marginTop: '2px' }}>
-                  своё: {g.personal} + общ: {Math.round(g.shared)}
+                  {say('Своё {n}, общее {m}', { n: money(g.personal), m: money(g.shared) })}
                 </div>
               </div>
             ))}
@@ -655,7 +653,7 @@ export const SmartBillSplitModal = ({
               cursor: 'pointer'
             }}
           >
-            Готово
+            {say('Готово')}
           </button>
         </div>
       </div>

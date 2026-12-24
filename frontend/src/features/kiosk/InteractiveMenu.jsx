@@ -13,7 +13,7 @@ export const InteractiveMenu = ({
   onOpenBooking,
   onActivity
 }) => {
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
   const ui = useUI();
   const kioskUI = ui?.kiosk || {};
   const cardUI = ui?.dish_card || {};
@@ -60,7 +60,7 @@ export const InteractiveMenu = ({
               fontWeight: '700'
             }}
           >
-            Интерактивная Витрина
+            {say('Меню')}
           </span>
           <h1
             style={{
@@ -84,7 +84,7 @@ export const InteractiveMenu = ({
               icon={Calendar}
               onClick={onOpenBooking}
             >
-              Забронировать стол
+              {say('Забронировать стол')}
             </GoldButton>
           )}
 
@@ -99,7 +99,7 @@ export const InteractiveMenu = ({
               icon={QrCode}
               onClick={onOpenQrBridge}
             >
-              Забрать меню на телефон
+              {say('Открыть меню в телефоне')}
             </GoldButton>
           )}
         </div>
@@ -162,7 +162,8 @@ export const InteractiveMenu = ({
       >
         {dishes.map((dish) => {
           const name = t(dish.name);
-          const desc = t(dish.description);
+          const about = t(dish.description);
+          const desc = typeof about === 'string' ? about : about?.description || about?.text || '';
 
           return (
             <GlassCard
@@ -326,7 +327,7 @@ export const InteractiveMenu = ({
                       fontWeight: '600'
                     }}
                   >
-                    <span>Подробнее</span>
+                    <span>{say('Подробнее')}</span>
                     <ChevronRight size={16} />
                   </div>
                 </div>
@@ -499,7 +500,7 @@ export const InteractiveMenu = ({
                       {ingredients && (
                         <div style={{ padding: '12px 16px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
                           <span style={{ color: 'var(--accent-gold)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '4px' }}>
-                            🌿 Состав и ингредиенты:
+                            {say('Состав')}
                           </span>
                           <span style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: '14px', lineHeight: '1.5' }}>
                             {ingredients}
@@ -509,7 +510,7 @@ export const InteractiveMenu = ({
                       {serving && (
                         <div style={{ padding: '12px 16px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
                           <span style={{ color: 'var(--accent-gold)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '4px' }}>
-                            🍽️ Особенности подачи:
+                            {say('Подача')}
                           </span>
                           <span style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: '14px', lineHeight: '1.5' }}>
                             {serving}
@@ -534,25 +535,25 @@ export const InteractiveMenu = ({
                 >
                   {cardUI.show_weight !== false && selectedDish.weight && (
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Выход блюда:</span>
+                      <span style={{ color: 'var(--text-muted)' }}>{say('Вес')}</span>
                       <span style={{ fontWeight: '600' }}>{selectedDish.weight}</span>
                     </div>
                   )}
                   {cardUI.show_calories !== false && selectedDish.calories && (
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Калорийность:</span>
+                      <span style={{ color: 'var(--text-muted)' }}>{say('Калорийность')}</span>
                       <span style={{ fontWeight: '600' }}>{selectedDish.calories}</span>
                     </div>
                   )}
                   {cardUI.show_allergens !== false && selectedDish.allergens && selectedDish.allergens.length > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', color: '#f59e0b' }}>
-                      <span>Аллергены:</span>
+                      <span>{say('Аллергены')}</span>
                       <span style={{ fontWeight: '600' }}>{selectedDish.allergens.join(', ')}</span>
                     </div>
                   )}
                   {selectedDish.modifiers && selectedDish.modifiers.length > 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#38bdf8' }}>
-                      <span>Выбор гостя:</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', color: '#38bdf8' }}>
+                      <span>{say('На выбор')}</span>
                       <span style={{ fontWeight: '600' }}>
                         {selectedDish.modifiers.map((m) => m.name).join(', ')}
                       </span>
@@ -575,7 +576,7 @@ export const InteractiveMenu = ({
                   onClick={onOpenQrBridge}
                   style={{ width: '100%' }}
                 >
-                  Сканировать блюдо в телефон
+                  {say('Открыть блюдо в телефоне')}
                 </GoldButton>
               </div>
             </div>

@@ -356,6 +356,9 @@ async def get_restaurant_full_menu(
             "dishes": dishes_list
         })
 
+    # Местное время нужно телефону гостя: по нему раздел открыт или закрыт, даже когда меню взято из кеша
+    local_now = await restaurant_now(db, restaurant.id)
+
     # White-Label engine config resolution
     engine_config = resolve_restaurant_engine_config(restaurant.theme_config)
 
@@ -377,6 +380,7 @@ async def get_restaurant_full_menu(
             "engine_config": engine_config,
             "supported_locales": restaurant.supported_locales or ["ru", "en", "tj"],
             "default_locale": restaurant.default_locale or "ru",
+            "utc_offset_minutes": round((local_now - datetime.utcnow()).total_seconds() / 60),
             "table_number": table.strip() if table else None,
             "available_tables": [t.table_number for t in getattr(restaurant, "dining_tables", []) if t.is_active]
         },
@@ -471,6 +475,23 @@ async def is_known_table(db: AsyncSession, restaurant_id: int, table: str) -> bo
     return not tables or table in tables
 
 
+async def refuse_closed_categories(db: AsyncSession, restaurant: Restaurant, cart: List[Dict[str, Any]]) -> None:
+    ids = {dish_id for dish_id, _ in map(order_service.cart_ref, cart) if dish_id}
+    if not ids:
+        return
+    now = (await restaurant_now(db, restaurant.id)).strftime("%H:%M")
+    rows = (await db.execute(select(Dish.name_translations, Category.schedule_start, Category.schedule_end)
+                             .join(Category, Category.id == Dish.category_id)
+                             .where(Dish.restaurant_id == restaurant.id, Dish.id.in_(ids)))).all()
+    for names, start, end in rows:
+        if not order_service.in_hours(start, end, now):
+            raise HTTPException(status_code=409, detail=f"«{order_service.localized(names, restaurant.default_locale)}» подают с {start} до {end}. Уберите блюдо из заказа.")
+
+
+CALL_KINDS = {"call_waiter": "waiter", "call_sommelier": "sommelier", "call_hookah": "hookah", "call_admin": "admin",
+              "request_bill_card": "bill", "request_bill_cash": "bill"}
+
+
 @router.post("/{slug}/service-requests", response_model=ServiceRequestResponse)
 async def create_service_request(
     slug: str,
@@ -496,6 +517,9 @@ async def create_service_request(
             )
     else:
         require_module(restaurant, ModuleAccess.SERVICE_DISPATCH)
+        kind = CALL_KINDS.get(data.request_type)
+        if kind and restaurant.call_types_enabled is not None and kind not in restaurant.call_types_enabled:
+            raise HTTPException(status_code=403, detail="Этот вызов ресторан не принимает. Позовите официанта.")
 
     normalized_table = data.table_number.strip()
 
@@ -551,6 +575,10 @@ async def create_service_request(
             ServiceRequest.restaurant_id == restaurant.id, ServiceRequest.client_key == data.client_key))).scalar_one_or_none()
         if sent:
             return sent
+
+    # Завтрак вечером кухня не приготовит, даже если гость открыл меню утром
+    if is_order and (ui_cfg.get("header") or {}).get("apply_category_schedule") is not False:
+        await refuse_closed_categories(db, restaurant, data.cart_items)
 
     # Stop-list validation with row-level locking (P0: 1.2 Race Condition fix)
     if data.request_type in ("order", "repeat_order") and data.cart_items:
@@ -706,6 +734,7 @@ async def guest_orders(slug: str, guest_session_id: str, db: AsyncSession = Depe
         ServiceRequest.created_at >= datetime.utcnow() - timedelta(days=1)
     ).order_by(ServiceRequest.id.desc()).limit(10))).scalars().all()
     return [{"id": r.id, "status": r.status, "table_number": r.table_number, "total_amount": r.total_amount,
+             "items": [{"name": i.get("name"), "quantity": i.get("quantity") or 1} for i in r.cart_items or [] if isinstance(i, dict)],
              "currency": r.currency, "created_at": iso(r.created_at)} for r in rows]
 
 

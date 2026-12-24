@@ -51,6 +51,13 @@ def localized(names: Any, locale: Optional[str]) -> str:
     return str(value)
 
 
+def in_hours(start: Optional[str], end: Optional[str], now: str) -> bool:
+    """Часы подачи раздела «ЧЧ:ММ». Конец раньше начала — подают до утра. Без часов — всегда."""
+    if not start or not end or start == end:
+        return True
+    return start <= now <= end if start < end else now >= start or now <= end
+
+
 def option_names(raw: Any) -> list[str]:
     """Клиенты присылают опции строками, {name} или {optionName}."""
     out = []

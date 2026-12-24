@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit2, Plus, Trash2, Utensils } from 'lucide-react';
+import { ArrowDown, ArrowUp, Edit2, Plus, Trash2, Utensils } from 'lucide-react';
 import { formatMoney } from '../backoffice/format';
 import { Button, Card, Empty, PageHead, Segments, Switch } from './ui';
 
@@ -18,10 +18,17 @@ const groupsLabel = (n) => {
 };
 
 export const DishesPanel = ({
-  dishes, categories, filter, onFilter, canEdit, canStop, showCategories, onAdd, onEdit, onDelete, onToggleStop, onOpenCategories
+  dishes, categories, filter, onFilter, canEdit, canStop, showCategories, onAdd, onEdit, onDelete, onToggleStop, onOpenCategories, onReorder
 }) => {
   const [query, setQuery] = useState('');
   const visible = findDishes(dishes, query, filter);
+  // Порядок имеет смысл внутри одного раздела, и только когда видно его целиком
+  const canMove = canEdit && filter !== 'all' && !query.trim() && visible.length > 1;
+  const move = (index, step) => {
+    const next = [...visible];
+    [next[index], next[index + step]] = [next[index + step], next[index]];
+    onReorder(next.map((dish, i) => ({ id: dish.id, display_order: i })));
+  };
   const stopped = dishes.filter((dish) => !dish.is_available).length;
 
   if (categories.length === 0) {
@@ -56,7 +63,7 @@ export const DishesPanel = ({
           <table className="ad-table cards">
             <thead><tr><th>Блюдо</th><th>Раздел</th><th className="num">Цена</th><th>Наличие</th><th /></tr></thead>
             <tbody>
-              {visible.map((dish) => (
+              {visible.map((dish, index) => (
                 <tr key={dish.id} className={dish.is_available ? undefined : 'off'}>
                   <td className="wide">
                     <div className="ad-dish">
@@ -85,6 +92,8 @@ export const DishesPanel = ({
                   <td className="num">
                     {canEdit && (
                       <span className="ad-row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap', gap: '4px' }}>
+                        {canMove && <button type="button" className="ad-icon" disabled={index === 0} onClick={() => move(index, -1)} title="Выше в меню" aria-label={`Выше: ${titleOf(dish.name)}`}><ArrowUp size={16} strokeWidth={1.5} /></button>}
+                        {canMove && <button type="button" className="ad-icon" disabled={index === visible.length - 1} onClick={() => move(index, 1)} title="Ниже в меню" aria-label={`Ниже: ${titleOf(dish.name)}`}><ArrowDown size={16} strokeWidth={1.5} /></button>}
                         <button type="button" className="ad-icon" onClick={() => onEdit(dish)} title="Изменить" aria-label={`Изменить: ${titleOf(dish.name)}`}><Edit2 size={16} strokeWidth={1.5} /></button>
                         <button type="button" className="ad-icon danger" onClick={() => onDelete(dish)} title="Удалить" aria-label={`Удалить: ${titleOf(dish.name)}`}><Trash2 size={16} strokeWidth={1.5} /></button>
                       </span>

@@ -15,9 +15,10 @@ export const DishSlide = ({
   categoryName, 
   onAddToCart, 
   onAddPairingToCart, 
-  onDetailsToggle 
+  onDetailsToggle,
+  servedHours = null
 }) => {
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
   const ui = useUI();
   const card = ui?.dish_card || {};
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -34,7 +35,6 @@ export const DishSlide = ({
 
   const name = t(dish.name);
   const badges = dish.badges || [];
-  const hasModifiers = dish.modifiers && dish.modifiers.length > 0;
 
   return (
     <div
@@ -165,10 +165,10 @@ export const DishSlide = ({
                 flexShrink: 0,
                 marginLeft: 'auto'
               }}
-              title={isSoundEnabled ? 'Выключить звук блюда' : 'Включить ASMR звук'}
+              title={say(isSoundEnabled ? 'Выключить звук' : 'Включить звук')}
             >
               {isSoundEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              <span>{isSoundEnabled ? 'Звук ВКЛ' : 'Звук'}</span>
+              <span>{say(isSoundEnabled ? 'Звук включён' : 'Звук')}</span>
             </button>
           )}
         </div>
@@ -205,7 +205,7 @@ export const DishSlide = ({
                 }}
               >
                 <Sparkles size={11} />
-                <span>Шедевр Шефа</span>
+                <span>{say('Выбор шефа')}</span>
               </div>
             )}
             <h2
@@ -251,7 +251,7 @@ export const DishSlide = ({
                   gap: '2px'
                 }}
               >
-                Подробнее...
+                {say('Подробнее')}
               </span>
             </div>
           </div>
@@ -280,7 +280,8 @@ export const DishSlide = ({
               </div>
             )}
 
-            {card.show_add_to_cart_btn !== false && onAddToCart && (
+            {servedHours && <span style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '84px' }}>{say('Подаём {n}', { n: servedHours })}</span>}
+            {!servedHours && card.show_add_to_cart_btn !== false && onAddToCart && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -291,7 +292,8 @@ export const DishSlide = ({
                   backgroundColor: 'var(--accent-gold)',
                   border: 'none',
                   borderRadius: '10px',
-                  padding: '8px 12px',
+                  minHeight: '44px',
+                  padding: '8px 14px',
                   color: '#09090b',
                   fontWeight: '700',
                   fontSize: '12px',
@@ -307,7 +309,7 @@ export const DishSlide = ({
                 onMouseUp={(e) => e.currentTarget.style.transform = 'scale(1)'}
               >
                 <Plus size={14} strokeWidth={3} />
-                <span>{hasModifiers ? 'В заказ' : 'В заказ'}</span>
+                <span>{say('В заказ')}</span>
               </button>
             )}
           </div>
@@ -319,8 +321,8 @@ export const DishSlide = ({
         <DishDetailModal
           dish={dish}
           onClose={closeDetails}
-          onAddToCart={onAddToCart}
-          onAddPairingToCart={onAddPairingToCart}
+          onAddToCart={servedHours ? null : onAddToCart}
+          onAddPairingToCart={servedHours ? null : onAddPairingToCart}
         />
       )}
     </div>

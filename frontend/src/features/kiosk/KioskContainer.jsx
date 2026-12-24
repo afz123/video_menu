@@ -13,7 +13,7 @@ const MENU_REFRESH_MS = 5 * 60 * 1000;
 export const KioskContainer = ({ restaurantData, onRefresh }) => {
   const { hasModule } = useModules();
   const canBook = hasModule(MODULES.RESERVATIONS);
-  const { resetLang } = useLanguage();
+  const { resetLang, say } = useLanguage();
 
   const [mode, setMode] = useState('ATTRACT'); // 'ATTRACT' | 'INTERACTIVE'
   const [isQrBridgeOpen, setIsQrBridgeOpen] = useState(false);
@@ -154,10 +154,10 @@ export const KioskContainer = ({ restaurantData, onRefresh }) => {
             </div>
 
             <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '26px', color: '#fff', margin: '0 0 10px' }}>
-              Вы ещё выбираете?
+              {say('Вы ещё выбираете?')}
             </h3>
             <p style={{ fontSize: '15px', color: 'var(--text-muted)', lineHeight: '1.5', margin: '0 0 24px' }}>
-              Экран перейдёт в режим заставки через <b style={{ color: 'var(--accent-gold)' }}>{secondsRemaining} сек</b>. Коснитесь для продолжения.
+              {say('Экран закроется через {n} сек. Коснитесь, чтобы продолжить.', { n: secondsRemaining })}
             </p>
 
             <button
@@ -175,7 +175,7 @@ export const KioskContainer = ({ restaurantData, onRefresh }) => {
                 boxShadow: '0 8px 24px rgba(212, 175, 55, 0.4)'
               }}
             >
-              Продолжить просмотр меню
+              {say('Продолжить')}
             </button>
           </div>
         </div>

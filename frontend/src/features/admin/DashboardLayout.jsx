@@ -22,12 +22,13 @@ import { BACKOFFICE_TABS, canOpen } from '../backoffice';
 import { useUI } from '../../context/UIConfigContext';
 import { DEFAULT_MODULES, ModuleProvider } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
+import { newIds, playChime, unlockSoundOnTouch } from '../../services/chime';
 import {
   BarChart3, Banknote, Bell, Bike, BookOpen, Building2, Calendar, CalendarClock, Heart, History, Layers,
-  LayoutDashboard, Menu, Package, Palette, QrCode, ShieldCheck, Sliders, Truck, Users, Utensils, Wallet
+  Contact, LayoutDashboard, Menu, Package, Palette, QrCode, ShieldCheck, Sliders, Truck, Users, Utensils, Wallet
 } from 'lucide-react';
 
-const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet, overview: LayoutDashboard, delivery: Bike, guests: Heart, team: CalendarClock, audit: History };
+const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet, overview: LayoutDashboard, delivery: Bike, guests: Heart, team: CalendarClock, audit: History, my_work: Contact };
 
 export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
@@ -83,12 +84,21 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
     }
   };
 
+  // Официант не смотрит на экран постоянно: новый вызов, заказ или бронь должны быть слышны
+  const knownRef = useRef({});
+  const soundOnRef = useRef(true);
+  const ringForNew = (kind, rows) => {
+    if (newIds(knownRef.current[kind], rows).length > 0 && soundOnRef.current) playChime();
+    knownRef.current[kind] = new Set([...(knownRef.current[kind] || []), ...rows.map((r) => r.id)]);
+  };
+  useEffect(unlockSoundOnTouch, []);
+
   const loadServiceRequests = () => can('resolve_requests') && loadInBackground(
-    (slug) => menuService.getServiceRequests(slug), (data) => setServiceRequests(data || []));
+    (slug) => menuService.getServiceRequests(slug), (data) => { ringForNew('requests', (data || []).filter((r) => r.status === 'PENDING')); setServiceRequests(data || []); });
 
   const loadPendingReservationsCount = () => can('manage_reservations') && loadInBackground(
     (slug) => menuService.getAdminReservations(slug, null, 'PENDING'),
-    (data) => setPendingReservationsCount(Array.isArray(data) ? data.length : 0));
+    (data) => { ringForNew('bookings', data || []); setPendingReservationsCount(Array.isArray(data) ? data.length : 0); });
 
   const loadMenu = async () => {
     const slug = selectedSlug;
@@ -144,6 +154,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
     if (slug === selectedSlug) return;
     setMenuData(null);
     setServiceRequests([]);
+    knownRef.current = {};
     setPendingReservationsCount(0);
     setSelectedCategoryFilter('all');
     setSelectedSlug(slug);
@@ -179,6 +190,15 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       loadMenu();
     } catch (err) {
       notify('Ошибка при удалении: ' + err.message);
+    }
+  };
+
+  const handleReorderDishes = async (items) => {
+    try {
+      await menuService.reorderDishes(items);
+      await loadMenu();
+    } catch (err) {
+      notify('Порядок блюд не сохранён: ' + err.message);
     }
   };
 
@@ -238,6 +258,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const ui = useUI();
   const effectiveUI = restaurant?.theme_config?.ui_config || restaurant?.ui_config || ui || {};
   const adminTabsUI = effectiveUI?.admin_tabs || {};
+  soundOnRef.current = adminTabsUI.sound_new_requests !== false;
 
   const canOpenBackoffice = (tab) =>
     hasModule(tab.module) && adminTabsUI[tab.flag] !== false && canOpen(tab, currentAdminRole, adminPermissions);
@@ -403,6 +424,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
           onDelete={handleDeleteDish}
           onToggleStop={handleToggleStopList}
           onOpenCategories={() => setActiveTab('categories')}
+          onReorder={handleReorderDishes}
         />
       )}
 
@@ -478,7 +500,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
         .map(({ id, Component }) => (
           <Suspense key={`${id}-${selectedSlug}`} fallback={<p style={{ color: 'var(--text-muted)' }}>Загрузка…</p>}>
             <Component slug={selectedSlug} dishes={allDishes} currency={restaurant?.currency} restaurantName={restaurant?.name}
-              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin} can={can}
+              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin} can={can} showLaunch={adminTabsUI.show_launch_steps !== false}
               showReports={can('manage_settings') && adminTabsUI.show_telegram_reports !== false} />
           </Suspense>
         ))}

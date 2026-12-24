@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { menuService } from '../../services/menuService';
 import { useUI } from '../../context/UIConfigContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { saveBooking } from '../mobile_menu/MyBooking';
 import { 
   X, CheckCircle, ChevronRight, AlertCircle, RefreshCw
 } from 'lucide-react';
@@ -9,6 +11,8 @@ import { toISODate } from '../backoffice/format';
 import { LuxuryDatePicker } from '../../components/ui/LuxuryDatePicker';
 
 export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS', onClose }) => {
+  const { say } = useLanguage();
+  const isKiosk = window.location.pathname.includes('kiosk');
   const ui = useUI();
   const kioskUI = ui?.kiosk || {};
   const [step, setStep] = useState(1); // 1: Параметры и слоты, 2: Контакты, 3: Успех
@@ -42,11 +46,12 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
       setName('');
       setPhone(defaultDialCode);
       setWishes('');
-      if (typeof window !== 'undefined' && window.crypto) {
+      // Общий экран: чужой номер не должен остаться в буфере. На своём телефоне буфер гостя не трогаем
+      if (isKiosk) {
         try { navigator.clipboard?.writeText(''); } catch (_) {}
       }
     };
-  }, [defaultDialCode]);
+  }, [defaultDialCode, isKiosk]);
 
   // Загрузка залов со столами
   useEffect(() => {
@@ -56,9 +61,6 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
         const data = await menuService.getReservationZones(restaurantSlug);
         if (!isCancelled && data && Array.isArray(data)) {
           setFullZones(data);
-          if (data.length > 0 && !selectedZoneId) {
-            setSelectedZoneId(String(data[0].id));
-          }
         }
       } catch (err) {
         console.error('Failed to load reservation zones:', err);
@@ -101,7 +103,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
       } catch (err) {
         if (!isCancelled) {
           console.error('Failed to load reservation slots:', err);
-          setErrorMsg('Не удалось загрузить расписание. Попробуйте другую дату.');
+          setErrorMsg(say('Расписание не загрузилось. Попробуйте другую дату.'));
         }
       } finally {
         if (!isCancelled) setIsLoadingSlots(false);
@@ -115,14 +117,14 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim() || phone.replace(/\D/g, '').length < 7) {
-      alert('Пожалуйста, укажите имя и корректный контактный номер телефона');
+      setErrorMsg(say('Укажите имя и телефон'));
       return;
     }
 
     setIsSubmitting(true);
     setErrorMsg('');
     try {
-      const source = window.location.pathname.includes('kiosk') ? 'KIOSK_STREET' : 'MOBILE_QR';
+      const source = isKiosk ? 'KIOSK_STREET' : 'MOBILE_QR';
       const result = await menuService.createReservation({
         restaurant_slug: restaurantSlug,
         reservation_date: date,
@@ -138,12 +140,13 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
 
       if (result && result.status === 'success') {
         setBookingResult(result);
+        if (!isKiosk) saveBooking(restaurantSlug, { booking_code: result.booking_code, guest_phone: phone.trim() });
         setStep(3);
       } else {
-        setErrorMsg(result?.message || 'Не удалось забронировать стол');
+        setErrorMsg(result?.message || say('Стол не забронирован. Попробуйте ещё раз.'));
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Ошибка соединения с сервером');
+      setErrorMsg(err.message || say('Нет связи с рестораном'));
     } finally {
       setIsSubmitting(false);
     }
@@ -227,10 +230,10 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
             </div>
 
             <span style={{ fontSize: '12px', color: 'var(--accent-gold)', fontWeight: '700', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
-              Стол забронирован
+              {say('Заявка принята')}
             </span>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '30px', color: '#fff', margin: '6px 0 10px' }}>
-              Ждём вас в гости!
+              {say('Ресторан подтвердит бронь')}
             </h2>
 
             <div
@@ -246,22 +249,21 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
               }}
             >
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Номер вашей брони
+                {say('Код брони')}
               </div>
               <div style={{ fontSize: '28px', fontWeight: '800', color: 'var(--accent-gold)', letterSpacing: '0.08em' }}>
                 {bookingResult.booking_code}
               </div>
               <div style={{ fontSize: '14px', color: '#fff', marginTop: '4px', fontWeight: '600' }}>
-                📅 {date} • {bookingResult.start_time} — {bookingResult.end_time}
+                {date.split('-').reverse().join('.')}, {bookingResult.start_time}–{bookingResult.end_time}
               </div>
               <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                👥 {guestsCount} персоны {bookingResult.table_number ? `• Стол №${bookingResult.table_number}` : ''} {bookingResult.zone_name ? `(${bookingResult.zone_name})` : ''}
+                {say('Гостей: {n}', { n: guestsCount })}{bookingResult.table_number ? `, ${say('Стол №{n}', { n: bookingResult.table_number })}` : ''} {bookingResult.zone_name ? `(${bookingResult.zone_name})` : ''}
               </div>
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.6', margin: '0 auto 24px', maxWidth: '420px' }}>
-              Хостес заведения <b>{restaurantName}</b> уже зарезервировала для вас место.
-              Стол удерживается в течение <b>15 минут</b> от указанного времени.
+              {say('Подойдите в ресторан к назначенному времени и назовите код брони.')} {!isKiosk && say('Отменить бронь можно в меню: «Разделы», затем «Моя бронь».')}
             </p>
 
             <button
@@ -279,7 +281,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                 cursor: 'pointer'
               }}
             >
-              Готово
+              {say('Готово')}
             </button>
           </div>
         ) : step === 1 ? (
@@ -287,13 +289,13 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
           <div>
             <div style={{ marginBottom: '18px' }}>
               <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: '700', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
-                Онлайн-бронирование
+                {say('Бронь стола')}
               </span>
               <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '26px', color: '#fff', margin: '4px 0 2px' }}>
-                Бронирование стола или кабины
+                {say('Когда вас ждать')}
               </h2>
               <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-                {restaurantName} • Выберите место на 3D-плане или выберите любой удобный столик списком
+                {restaurantName}
               </p>
             </div>
 
@@ -307,9 +309,9 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
             {/* 1. Количество персон */}
             <div style={{ marginBottom: '16px' }}>
               <label style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', fontWeight: '600' }}>
-                <span>Количество гостей:</span>
+                <span>{say('Сколько гостей')}</span>
                 <span style={{ color: 'var(--accent-gold)' }}>
-                  {guestsCount <= 2 ? '⏱️ Сеанс 1.5 ч.' : guestsCount <= 5 ? '⏱️ Сеанс 2 ч.' : '⏱️ Сеанс 3 ч.'}
+                  {selectedTime && selectedSlotEnd ? say('Стол ваш до {n}', { n: selectedSlotEnd }) : ''}
                 </span>
               </label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -341,7 +343,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
             {/* 2. Дата визита (Luxury Date Picker) */}
             <div style={{ marginBottom: '18px' }}>
               <LuxuryDatePicker
-                label="Дата визита:"
+                label={say('Дата')}
                 value={date}
                 minDate={toISODate(new Date())}
                 onChange={(newDate) => setDate(newDate)}
@@ -350,12 +352,20 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
               />
             </div>
 
+            {fullZones.length > 1 && (
+              <div className="gs-chips" style={{ marginBottom: '14px' }}>
+                {[{ id: '', name: say('Любой зал') }, ...fullZones].map((z) => (
+                  <button key={z.id || 'any'} type="button" className="gs-chip" aria-pressed={selectedZoneId === String(z.id)} onClick={() => setSelectedZoneId(String(z.id))}>{z.name}</button>
+                ))}
+              </div>
+            )}
+
             {/* 3. Интерактивная 3D-Карта с Zoom / Pan и списком столов */}
             {kioskUI.show_floor_plan !== false && (
               <div style={{ marginBottom: '18px' }}>
                 <InteractiveFloorPlan
                   zones={fullZones.length > 0 ? fullZones : zones}
-                  selectedZoneId={selectedZoneId ? Number(selectedZoneId) : (fullZones[0]?.id || zones[0]?.id)}
+                  selectedZoneId={selectedZoneId ? Number(selectedZoneId) : ((fullZones.find((z) => (z.tables || []).some((x) => x.id === suggestedTableId)) || fullZones[0] || zones[0])?.id)}
                   onSelectZone={(zId) => setSelectedZoneId(String(zId))}
                   tables={(fullZones.length > 0 ? fullZones : zones).flatMap((z) => z.tables || [])}
                   selectedTableId={suggestedTableId}
@@ -371,12 +381,12 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
             <div style={{ marginBottom: '22px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <label style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>
-                  Выберите время визита:
+                  {say('Время')}
                 </label>
                 {isLoadingSlots && (
                   <span style={{ fontSize: '11px', color: 'var(--accent-gold)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <RefreshCw size={12} className="animate-spin" />
-                    <span>Проверка столов...</span>
+                    <span>{say('Ищем столы…')}</span>
                   </span>
                 )}
               </div>
@@ -384,7 +394,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
               {availableSlots.length === 0 && !isLoadingSlots ? (
                 <div style={{ textAlign: 'center', padding: '20px 10px', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px dashed rgba(255,255,255,0.1)' }}>
                   <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-                    На эту дату свободных столов нет.
+                    {say('На эту дату свободных столов нет. Выберите другую.')}
                   </p>
                 </div>
               ) : (
@@ -452,7 +462,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                 boxShadow: selectedTime ? '0 8px 24px rgba(212, 175, 55, 0.35)' : 'none'
               }}
             >
-              <span>Продолжить ({selectedTime ? `${selectedTime} • ${guestsCount} чел.` : 'выберите время'})</span>
+              <span>{selectedTime ? say('Продолжить: {n}, гостей {m}', { n: selectedTime, m: guestsCount }) : say('Выберите время')}</span>
               <ChevronRight size={18} />
             </button>
           </div>
@@ -461,13 +471,13 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
           <form onSubmit={handleSubmit} autoComplete="off" noValidate>
             <div style={{ marginBottom: '18px' }}>
               <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: '700', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
-                Шаг 2 из 2
+                {say('Шаг 2 из 2')}
               </span>
               <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '28px', color: '#fff', margin: '4px 0 2px' }}>
-                Контакты для подтверждения
+                {say('Ваши контакты')}
               </h2>
               <div style={{ fontSize: '13px', color: 'var(--accent-gold)', marginTop: '4px', fontWeight: '600' }}>
-                📅 {date} в {selectedTime} • {guestsCount} чел.
+                {date.split('-').reverse().join('.')}, {selectedTime}, {say('Гостей: {n}', { n: guestsCount })}
               </div>
             </div>
 
@@ -481,7 +491,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: '600' }}>
-                  Ваше имя: *
+                  {say('Имя')}
                 </label>
                 <input
                   type="text"
@@ -490,7 +500,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                   autoCorrect="off"
                   spellCheck="false"
                   required
-                  placeholder="Имя Фамилия"
+                  placeholder={say('Как к вам обращаться')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   style={{
@@ -508,7 +518,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
 
               <div>
                 <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: '600' }}>
-                  Номер телефона: *
+                  {say('Телефон')}
                 </label>
                 <input
                   type="tel"
@@ -535,7 +545,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
 
               <div>
                 <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: '600' }}>
-                  Пожелания (кабинка, годовщина, детский стул...):
+                  {say('Пожелания')}
                 </label>
                 <input
                   type="text"
@@ -543,7 +553,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                   autoComplete="new-password"
                   autoCorrect="off"
                   spellCheck="false"
-                  placeholder="Например: тихий угол, годовщина свадьбы"
+                  placeholder={say('Например, детский стул')}
                   value={wishes}
                   onChange={(e) => setWishes(e.target.value)}
                   style={{
@@ -574,7 +584,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                   cursor: 'pointer'
                 }}
               >
-                Назад
+                {say('Назад')}
               </button>
               <button
                 type="submit"
@@ -592,7 +602,7 @@ export const BookingModal = ({ restaurantSlug, restaurantName, currency = 'TJS',
                   boxShadow: '0 8px 24px rgba(212, 175, 55, 0.35)'
                 }}
               >
-                {isSubmitting ? 'Бронирование...' : 'Забронировать'}
+                {say(isSubmitting ? 'Отправляем…' : 'Забронировать')}
               </button>
             </div>
           </form>

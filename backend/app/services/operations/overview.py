@@ -272,8 +272,11 @@ async def _service_dispatch(s: Scope) -> Report:
     def reaction(rows):
         return average(minutes(c.created_at, c.responded_at) for c in rows if c.responded_at)
 
-    calls, before = calls_of(await s.requests()), calls_of(await s.requests(True))
-    scores = [c.nps_score for c in calls if c.nps_score]
+    from_hall, from_hall_before = calls_of(await s.requests()), calls_of(await s.requests(True))
+    rates, rates_before = ([c for c in rows if c.nps_score] for rows in (from_hall, from_hall_before))
+    # Оценка без запроса счёта — не вызов: никто к столу не идёт
+    calls, before = ([c for c in rows if c.request_type != "feedback"] for rows in (from_hall, from_hall_before))
+    scores = [c.nps_score for c in rates]
     waiting = [c for c in calls_of(await s.active_requests()) if c.status == "PENDING"]
     late = [c for c in waiting if minutes(c.created_at, s.now) > RESPONSE_NORM_MINUTES]
     r.metric("Вызовов", len(calls), "number", len(before))
@@ -281,12 +284,12 @@ async def _service_dispatch(s: Scope) -> Report:
     answered = [c for c in calls if c.responded_at]
     r.metric(f"Ответили за {RESPONSE_NORM_MINUTES} мин", share(sum(
         minutes(c.created_at, c.responded_at) <= RESPONSE_NORM_MINUTES for c in answered), len(answered)), "percent")
-    r.metric("Оценка визита", average(scores), "rating", average(c.nps_score for c in before if c.nps_score), "up")
+    r.metric("Оценка визита", average(scores), "rating", average(c.nps_score for c in rates_before), "up")
     r.metric("Ждут сейчас", len(waiting))
     if late:
         r.alert("critical", f"Без ответа дольше {RESPONSE_NORM_MINUTES} мин: столы {listing(sorted({c.table_number for c in late}))}",
                 "Подойдите к гостям и закройте вызовы", items={c.table_number for c in late})
-    low = [c for c in calls if c.nps_score and c.nps_score <= 3]
+    low = [c for c in rates if c.nps_score <= 3]
     if low:
         r.alert("warning", f"Оценок 3 и ниже: {len(low)} из {len(scores)}", "Прочитайте отзывы и свяжитесь с гостями")
     r.step("Подключён Telegram-бот для персонала",

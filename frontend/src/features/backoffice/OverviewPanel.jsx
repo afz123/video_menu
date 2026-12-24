@@ -137,7 +137,26 @@ const Branches = ({ svc, from, to }) => {
   );
 };
 
-export const OverviewPanel = ({ slug, onOpenTab, availableTabs = [], isOwner = false, showReports = false }) => {
+/** Что ещё не настроено во всех подключённых модулях. Когда всё готово, блок исчезает. */
+const LaunchSteps = ({ modules, onOpenTab, availableTabs }) => {
+  const enabled = modules.filter((m) => m.enabled);
+  const total = enabled.reduce((sum, m) => sum + m.setup.length, 0);
+  const missing = enabled.flatMap((m) => m.setup.filter((s) => !s.done).map((s) => ({ ...s, module: m })));
+  if (missing.length === 0) return null;
+  return (
+    <Panel title={`Что осталось настроить: готово ${total - missing.length} из ${total}`}>
+      {missing.map((s) => (
+        <div className="bo-step" key={`${s.module.id}-${s.title}`}>
+          <Circle size={16} aria-hidden="true" />
+          <span style={{ flex: 1 }}>{s.title}<span className="bo-hint">, {s.module.title}</span></span>
+          {availableTabs.includes(s.module.tab) && <Button small onClick={() => onOpenTab(s.module.tab)}>Открыть</Button>}
+        </div>
+      ))}
+    </Panel>
+  );
+};
+
+export const OverviewPanel = ({ slug, onOpenTab, availableTabs = [], isOwner = false, showReports = false, showLaunch = true }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
   const { from, to, control } = usePeriod('week');
   const [view, setView] = useState('modules');
@@ -169,6 +188,7 @@ export const OverviewPanel = ({ slug, onOpenTab, availableTabs = [], isOwner = f
         <Panel title={data.attention.length ? `Требует внимания: ${data.attention.length}` : 'Требует внимания'}>
           {data.attention.length ? <Alerts rows={data.attention} onOpen={open} /> : <p className="bo-hint">Срочных дел нет.</p>}
         </Panel>
+        {showLaunch && <LaunchSteps modules={data.modules} onOpenTab={onOpenTab} availableTabs={availableTabs} />}
         <div className="bo-modules">
           {data.modules.map((m) => (
             <button type="button" key={m.id} className="bo-module" disabled={!m.enabled} onClick={() => open(m.id)}>

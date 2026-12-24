@@ -9,6 +9,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.delivery import router as delivery_router
 from app.api.v1.reservations import router as reservations_router
 from app.api.v1.backoffice import router as backoffice_router
+from app.api.v1.guest import router as guest_router
 
 api_router = APIRouter()
 api_router.include_router(restaurants_router)
@@ -21,3 +22,4 @@ api_router.include_router(auth_router)
 api_router.include_router(reservations_router)
 api_router.include_router(backoffice_router)
 api_router.include_router(delivery_router)
+api_router.include_router(guest_router)

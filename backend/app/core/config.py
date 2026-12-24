@@ -82,6 +82,9 @@ DEFAULT_UI_CONFIG = {
         "show_category_pills": True,      # Горизонтальные табы категорий
         "show_dietary_chips": True,       # Фильтры: "Хиты", "Шеф", "Острое"
         "show_table_booking_btn": True,   # Кнопка онлайн-бронирования стола в меню
+        "show_my_booking": True,          # Своя бронь: состояние и отмена
+        "show_search": True,              # Поиск по меню и фильтр по аллергенам
+        "apply_category_schedule": True,  # Раздел с часами подачи принимает заказы только в эти часы
     },
     # 2. Карточка блюда и Видео-лента Reels
     "dish_card": {
@@ -124,6 +127,7 @@ DEFAULT_UI_CONFIG = {
         "show_smart_item_split": True,    # Позиционный сплит-чек по персонам и блюдам
         "show_tip_tiers": True,           # Выбор чаевых (10%, 15%, 20%)
         "show_delivery_btn": True,        # Доставка и самовывоз из корзины
+        "show_table_bill": True,          # Общий счёт стола на телефоне гостя (модуль кассы)
     },
     # 5. Уличный экран / Kiosk Mode
     "kiosk": {
@@ -155,6 +159,10 @@ DEFAULT_UI_CONFIG = {
         "show_overview_tab": True,
         "show_team_tab": True,
         "show_audit_tab": True,
+        "show_my_work_tab": True,         # «Моя смена»: свой график, начисления и чаевые
+        "allow_self_clock": True,         # Сотрудник сам отмечает приход и уход
+        "sound_new_requests": True,       # Звук нового вызова, заказа и брони в админке
+        "show_launch_steps": True,        # «Что осталось настроить» в «Обзоре»
         "show_guests_tab": True,
         "show_delivery_tab": True,
     },

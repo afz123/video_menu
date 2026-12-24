@@ -1,9 +1,11 @@
 import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { X, Smartphone, ArrowRight } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 import { GlassCard } from '../../components/ui/GlassCard';
 
 export const QrBridgeModal = ({ qrUrl, restaurantName, onClose }) => {
+  const { say } = useLanguage();
   return (
     <div
       onClick={onClose}
@@ -74,7 +76,7 @@ export const QrBridgeModal = ({ qrUrl, restaurantName, onClose }) => {
               marginBottom: '10px'
             }}
           >
-            Меню в вашем смартфоне
+            {say('Меню в вашем телефоне')}
           </h3>
 
           <p
@@ -85,7 +87,7 @@ export const QrBridgeModal = ({ qrUrl, restaurantName, onClose }) => {
               lineHeight: '1.5'
             }}
           >
-            Наведите камеру любого телефона на QR-код ниже, чтобы продолжить просмотр в быстром Reels-формате без скачивания приложений
+            {say('Наведите камеру телефона на QR-код. Приложение не нужно.')}
           </p>
 
           {/* QR Code Container */}
@@ -114,7 +116,7 @@ export const QrBridgeModal = ({ qrUrl, restaurantName, onClose }) => {
           >
             <span>{restaurantName}</span>
             <ArrowRight size={14} />
-            <span>Мгновенный переход</span>
+            <span>{say('Откроется сразу')}</span>
           </div>
         </GlassCard>
       </div>

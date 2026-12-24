@@ -3,7 +3,7 @@ import { useLanguage, SUPPORTED_LANGUAGES } from '../../context/LanguageContext'
 import { X, Check, Globe } from 'lucide-react';
 
 export const LanguageDrawer = ({ isOpen, onClose }) => {
-  const { currentLang, setLang, supportedLocales } = useLanguage();
+  const { currentLang, setLang, say, supportedLocales } = useLanguage();
 
   if (!isOpen) return null;
 
@@ -82,10 +82,10 @@ export const LanguageDrawer = ({ isOpen, onClose }) => {
             </div>
             <div>
               <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-                Язык меню / Language
+                {say('Язык')}
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                Выберите удобный язык интерфейса
+                {say('Меню и кнопки')}
               </p>
             </div>
           </div>

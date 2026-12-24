@@ -1,16 +1,18 @@
 import React from 'react';
 import { Sparkles, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { useLanguage } from '../../context/LanguageContext';
 import { useUI } from '../../context/UIConfigContext';
 
 export const AttractScreen = ({ restaurant, onExplore, onOpenBooking, qrUrl }) => {
+  const { say } = useLanguage();
   const ui = useUI();
   const kioskUI = ui?.kiosk || {};
   const theme = restaurant.theme || {};
   const kiosk = theme.kiosk_settings || {};
   const attractVideo = kiosk.attract_video_url || '/static/videos/attract_royale_kiosk.mp4';
   const headline = kiosk.headline || restaurant.name;
-  const subheadline = kiosk.subheadline || 'Коснитесь экрана, чтобы открыть меню';
+  const subheadline = kiosk.subheadline || say('Коснитесь экрана, чтобы открыть меню');
 
   return (
     <div
@@ -107,8 +109,8 @@ export const AttractScreen = ({ restaurant, onExplore, onOpenBooking, qrUrl }) =
               <QRCodeSVG value={qrUrl} size={48} level="M" />
             </div>
             <div style={{ textAlign: 'left' }}>
-              <div style={{ fontSize: '12px', color: 'var(--accent-gold)', fontWeight: '700' }}>QR МЕНЮ</div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>В вашем телефоне</div>
+              <div style={{ fontSize: '12px', color: 'var(--accent-gold)', fontWeight: '700' }}>{say('Меню')}</div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{say('В вашем телефоне')}</div>
             </div>
           </div>
         )}
@@ -201,7 +203,7 @@ export const AttractScreen = ({ restaurant, onExplore, onOpenBooking, qrUrl }) =
                 transition: 'all 0.2s ease'
               }}
             >
-              <span>📅 Забронировать стол</span>
+              <span>{say('Забронировать стол')}</span>
             </button>
           )}
         </div>

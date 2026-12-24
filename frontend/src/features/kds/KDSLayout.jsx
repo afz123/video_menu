@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { playChime, unlockSoundOnTouch } from '../../services/chime';
 import { menuService } from '../../services/menuService';
 import { minutesSince } from '../backoffice/format';
 import { useUI } from '../../context/UIConfigContext';
@@ -39,7 +40,6 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
     }
   }, [kdsUI.sound_alerts_enabled, kdsUI.alert_critical_delay_minutes]);
 
-  const audioContextRef = useRef(null);
   const knownIdsRef = useRef(null); // номера тикетов прошлого опроса, null — опроса ещё не было
   const [actionError, setActionError] = useState(null);
   const [hasRecipes, setHasRecipes] = useState(false);
@@ -62,57 +62,13 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
   // Play a soft high-end dining chime when a new ticket arrives
   const playAlertSound = () => {
     if (!isSoundOn || kdsUI.sound_alerts_enabled === false) return;
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!audioContextRef.current) {
-        audioContextRef.current = new AudioCtx();
-      }
-      const ctx = audioContextRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
-      const now = ctx.currentTime;
-
-      // Note 1: D5 (587.33 Hz)
-      const osc1 = ctx.createOscillator();
-      const gain1 = ctx.createGain();
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(587.33, now);
-      gain1.gain.setValueAtTime(0.3, now);
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-      osc1.connect(gain1);
-      gain1.connect(ctx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.5);
-
-      // Note 2: A5 (880.00 Hz) chime
-      const osc2 = ctx.createOscillator();
-      const gain2 = ctx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(880.0, now + 0.12);
-      gain2.gain.setValueAtTime(0.35, now + 0.12);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
-      osc2.connect(gain2);
-      gain2.connect(ctx.destination);
-      osc2.start(now + 0.12);
-      osc2.stop(now + 0.8);
-    } catch (_) {}
+    playChime();
   };
   // Опрос живёт дольше одного рендера: через ref он видит текущее положение выключателя звука
   const soundRef = useRef(playAlertSound);
   soundRef.current = playAlertSound;
 
-  // Safari разрешает звук только после касания: готовим его заранее, иначе первый заказ придёт молча
-  useEffect(() => {
-    const unlock = () => {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx && !audioContextRef.current) audioContextRef.current = new AudioCtx();
-      if (audioContextRef.current?.state === 'suspended') audioContextRef.current.resume();
-    };
-    window.addEventListener('pointerdown', unlock);
-    return () => window.removeEventListener('pointerdown', unlock);
-  }, []);
+  useEffect(unlockSoundOnTouch, []);
 
   // Звонок по номерам тикетов: по количеству пропустили бы заказ, пришедший вместо отданного
   const acceptOrders = (fresh) => {

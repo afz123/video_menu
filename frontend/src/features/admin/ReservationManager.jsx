@@ -2,9 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Card, Empty, Segments, notify } from './ui';
 import { menuService } from '../../services/menuService';
 import { Search, RefreshCw, UserX, Check, Ban, Plus, Edit2, Trash2, Image as ImageIcon } from 'lucide-react';
+import { BookingForm } from './BookingForm';
 import { InteractiveFloorPlan } from '../kiosk/InteractiveFloorPlan';
 import { toISODate } from '../backoffice/format';
 import { LuxuryDatePicker } from '../../components/ui/LuxuryDatePicker';
+
+const SOURCES = { KIOSK_STREET: 'уличный экран', MOBILE_QR: 'меню гостя', PHONE_CALL: 'по звонку', WALK_IN: 'без записи' };
 
 export const ReservationManager = ({ restaurantSlug }) => {
   const [activeView, setActiveView] = useState('reservations'); // 'floor_editor' | 'reservations' | 'tables_and_zones'
@@ -15,6 +18,8 @@ export const ReservationManager = ({ restaurantSlug }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+
+  const [bookingForm, setBookingForm] = useState(null); // 'new' или бронь, которую меняют
 
   // Tables & Zones State
   const [zones, setZones] = useState([]);
@@ -476,6 +481,9 @@ export const ReservationManager = ({ restaurantSlug }) => {
         </div>
       )}
 
+      {bookingForm && <BookingForm slug={restaurantSlug} zones={zones} booking={bookingForm === 'new' ? null : bookingForm}
+        onClose={() => setBookingForm(null)} onSaved={() => { setBookingForm(null); loadReservations(true); }} />}
+
       {/* РЕЖИМ 1: ЖУРНАЛ БРОНИРОВАНИЙ */}
       {activeView === 'reservations' && (
         <>
@@ -489,11 +497,15 @@ export const ReservationManager = ({ restaurantSlug }) => {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button type="button" onClick={() => setBookingForm('new')} className="ad-btn primary">
+                  <Plus size={16} />
+                  <span>Новая бронь</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setAllUpcoming((v) => !v)}
                   aria-pressed={allUpcoming}
-                  className={`ad-btn ${allUpcoming ? 'primary' : 'outline'}`}
+                  className="ad-btn outline"
                 >
                   Все предстоящие
                 </button>
@@ -557,7 +569,7 @@ export const ReservationManager = ({ restaurantSlug }) => {
                           <div style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                             {allUpcoming ? `${item.reservation_date.split('-').reverse().slice(0, 2).join('.')}, ` : ''}{item.start_time} — {item.end_time}
                           </div>
-                          <span className="ad-sub">{item.booking_code}, {item.source === 'KIOSK_STREET' ? 'уличный экран' : 'меню гостя'}</span>
+                          <span className="ad-sub">{item.booking_code}, {SOURCES[item.source] || SOURCES.MOBILE_QR}</span>
                         </td>
 
                         {/* Имя и телефон */}
@@ -616,6 +628,7 @@ export const ReservationManager = ({ restaurantSlug }) => {
                               «{item.guest_wishes}»
                             </span>
                           ) : null}
+                          {item.admin_notes && <span className="ad-sub">Заметка: {item.admin_notes}</span>}
                         </td>
 
                         {/* Статус бейдж */}
@@ -632,7 +645,13 @@ export const ReservationManager = ({ restaurantSlug }) => {
 
                         {/* Быстрые действия хостес */}
                         <td className="wide num">
-                          <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            {['PENDING', 'CONFIRMED', 'SEATED'].includes(item.status) && (
+                              <button type="button" className="ad-btn outline small" onClick={() => setBookingForm(item)}>
+                                <Edit2 size={14} />
+                                <span>Изменить</span>
+                              </button>
+                            )}
                             {item.status === 'PENDING' && (
                               <>
                                 <button

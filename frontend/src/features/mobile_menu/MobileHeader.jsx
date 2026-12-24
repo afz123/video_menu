@@ -3,7 +3,8 @@ import { useLanguage, SUPPORTED_LANGUAGES } from '../../context/LanguageContext'
 import { useUI } from '../../context/UIConfigContext';
 import { CategoryDrawer } from './CategoryDrawer';
 import { LanguageDrawer } from './LanguageDrawer';
-import { Menu, ChevronDown, Layers, Sparkles, Globe } from 'lucide-react';
+import { hasBadge } from './menuRules';
+import { Menu, ChevronDown, Globe, Search } from 'lucide-react';
 
 export const MobileHeader = ({
   restaurantName = 'ASR Maison Royale',
@@ -14,9 +15,11 @@ export const MobileHeader = ({
   onSelectBadgeFilter,
   tableNumber = '',
   onChangeTable,
-  onOpenBooking
+  onOpenBooking,
+  onOpenMyBooking,
+  onOpenSearch
 }) => {
-  const { currentLang, t } = useLanguage();
+  const { currentLang, t, say } = useLanguage();
   const ui = useUI();
   const header = ui?.header || {};
   const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState(false);
@@ -124,7 +127,8 @@ export const MobileHeader = ({
                 backgroundColor: 'rgba(255, 255, 255, 0.08)',
                 border: '1px solid rgba(255, 255, 255, 0.12)',
                 borderRadius: '20px',
-                padding: '6px 14px',
+                padding: '6px 10px',
+                flexShrink: 0,
                 color: '#fff',
                 fontSize: '13px',
                 fontWeight: '600',
@@ -135,7 +139,7 @@ export const MobileHeader = ({
               }}
             >
               <Menu size={15} style={{ color: 'var(--accent-gold)' }} />
-              <span>Разделы</span>
+              <span>{say('Разделы')}</span>
               <span
                 style={{
                   backgroundColor: 'rgba(212, 175, 55, 0.25)',
@@ -161,14 +165,20 @@ export const MobileHeader = ({
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              textAlign: 'center'
+              textAlign: 'center',
+              flex: 1,
+              minWidth: 0
             }}
           >
             {header.show_brand_name !== false && (
               <div
                 style={{
                   fontFamily: 'var(--font-serif)',
-                  fontSize: '17px',
+                  fontSize: 'clamp(13px, 3.7vw, 17px)',
+                  display: '-webkit-box',
+                  WebkitBoxOrient: 'vertical',
+                  WebkitLineClamp: 3,
+                  overflow: 'hidden',
                   fontWeight: '600',
                   color: '#fff',
                   letterSpacing: '0.03em',
@@ -191,6 +201,7 @@ export const MobileHeader = ({
                   border: '1px solid rgba(212, 175, 55, 0.4)',
                   borderRadius: '12px',
                   padding: '1px 8px',
+                  whiteSpace: 'nowrap',
                   marginTop: '2px',
                   fontSize: '11px',
                   fontWeight: '700',
@@ -198,12 +209,19 @@ export const MobileHeader = ({
                   cursor: (header.show_change_table_btn !== false && onChangeTable) ? 'pointer' : 'default'
                 }}
               >
-                <span>📍 Стол №{tableNumber}</span>
+                <span>{say('Стол №{n}', { n: tableNumber })}</span>
                 {header.show_change_table_btn !== false && <span style={{ fontSize: '9px', opacity: 0.7 }}>✎</span>}
               </button>
             )}
           </div>
 
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {header.show_search !== false && onOpenSearch && (
+            <button type="button" onClick={onOpenSearch} aria-label={say('Поиск по меню')}
+              style={{ width: '40px', height: '40px', borderRadius: '50%', border: '1px solid rgba(255, 255, 255, 0.12)', background: 'rgba(255, 255, 255, 0.08)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+              <Search size={17} />
+            </button>
+          )}
           {/* Right: Language Pill */}
           {header.show_language_picker !== false ? (
             <button
@@ -232,6 +250,7 @@ export const MobileHeader = ({
           ) : (
             <div style={{ width: '40px' }} />
           )}
+          </div>
         </div>
 
         {/* ROW 2: Horizontal Scrollable Category Pills */}
@@ -250,7 +269,8 @@ export const MobileHeader = ({
           >
             {categories.map((cat) => {
               const isActive = cat.id === activeCategoryId;
-              const dishCount = cat.dishes?.length || 0;
+              const dishCount = (cat.dishes || []).filter((d) => hasBadge(d, badgeFilter)).length;
+              if (dishCount === 0 && badgeFilter !== 'ALL') return null;
 
               return (
                 <button
@@ -345,7 +365,7 @@ export const MobileHeader = ({
                   }}
                 >
                   <span>{chip.icon}</span>
-                  <span>{chip.label}</span>
+                  <span>{say(chip.label)}</span>
                 </button>
               );
             })}
@@ -361,6 +381,7 @@ export const MobileHeader = ({
         activeCategoryId={activeCategoryId}
         onSelectCategory={onSelectCategory}
         onOpenBooking={onOpenBooking}
+        onOpenMyBooking={onOpenMyBooking}
       />
 
       {/* Language Bottom Sheet */}

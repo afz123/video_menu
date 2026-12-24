@@ -22,7 +22,11 @@ export const DEFAULT_UI_CONFIG = {
     show_team_tab: true,
     show_audit_tab: true,
     show_guests_tab: true,
-    show_delivery_tab: true
+    show_delivery_tab: true,
+    show_my_work_tab: true,
+    allow_self_clock: true,
+    sound_new_requests: true,
+    show_launch_steps: true
   },
   header: {
     show_brand_name: true,
@@ -32,7 +36,10 @@ export const DEFAULT_UI_CONFIG = {
     show_categories_drawer: true,
     show_category_pills: true,
     show_dietary_chips: true,
-    show_table_booking_btn: true
+    show_table_booking_btn: true,
+    show_my_booking: true,
+    show_search: true,
+    apply_category_schedule: true
   },
   dish_card: {
     show_sound_toggle: true,
@@ -81,7 +88,8 @@ export const DEFAULT_UI_CONFIG = {
     show_split_bill: true,
     show_smart_item_split: true,
     show_tip_tiers: true,
-    show_delivery_btn: true
+    show_delivery_btn: true,
+    show_table_bill: true
   },
   kiosk: {
     show_mini_qr: true,

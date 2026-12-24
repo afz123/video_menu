@@ -11,7 +11,7 @@ export const DishDetailModal = ({
   onAddToCart,
   onAddPairingToCart
 }) => {
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
   const ui = useUI();
   const card = ui?.dish_card || {};
 
@@ -130,7 +130,7 @@ export const DishDetailModal = ({
             </h2>
             {dish.weight && (
               <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'inline-block' }}>
-                Вес: {dish.weight}
+                {say('Вес: {n}', { n: dish.weight })}
               </span>
             )}
           </div>
@@ -200,7 +200,7 @@ export const DishDetailModal = ({
                 <Wine size={18} style={{ flexShrink: 0 }} />
                 <div>
                   <span style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', color: 'var(--accent-gold)' }}>
-                    Рекомендация сомелье:
+                    {say('Рекомендация сомелье')}
                   </span>
                   <span style={{ color: '#fff', fontWeight: '500' }}>
                     {pairings[0].text || pairings[0].name || (typeof pairings[0] === 'string' ? pairings[0] : '')}
@@ -227,7 +227,7 @@ export const DishDetailModal = ({
                   }}
                 >
                   <Plus size={12} strokeWidth={3} />
-                  <span>В заказ</span>
+                  <span>{say('В заказ')}</span>
                 </button>
               )}
             </div>
@@ -244,7 +244,7 @@ export const DishDetailModal = ({
               }}
             >
               <div style={{ color: 'var(--accent-gold)', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                🌿 Состав и ингредиенты:
+                {say('Состав')}
               </div>
               <div style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: '13px', lineHeight: '1.45' }}>
                 {ingredients}
@@ -263,7 +263,7 @@ export const DishDetailModal = ({
               }}
             >
               <div style={{ color: 'var(--accent-gold)', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                🍽️ Особенности подачи:
+                {say('Подача')}
               </div>
               <div style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: '13px', lineHeight: '1.45' }}>
                 {serving}
@@ -283,7 +283,7 @@ export const DishDetailModal = ({
                 borderRadius: '10px'
               }}
             >
-              <span style={{ color: 'var(--text-muted)' }}>Энергетическая ценность:</span>
+              <span style={{ color: 'var(--text-muted)' }}>{say('Калорийность')}</span>
               <span style={{ color: '#fff', fontWeight: '600' }}>{dish.calories}</span>
             </div>
           )}
@@ -304,7 +304,7 @@ export const DishDetailModal = ({
               }}
             >
               <AlertCircle size={15} style={{ flexShrink: 0 }} />
-              <span>Аллергены: {dish.allergens.join(', ')}</span>
+              <span>{say('Аллергены: {n}', { n: dish.allergens.join(', ') })}</span>
             </div>
           )}
         </div>
@@ -321,7 +321,7 @@ export const DishDetailModal = ({
           }}
         >
           <div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Стоимость:</div>
+            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{say('Цена')}</div>
             <div style={{ fontSize: '22px', fontWeight: '800', color: 'var(--accent-gold)' }}>
               {dish.price} <span style={{ fontSize: '15px' }}>{dish.currency}</span>
             </div>
@@ -352,7 +352,7 @@ export const DishDetailModal = ({
               }}
             >
               <Plus size={16} strokeWidth={3} />
-              <span>{hasModifiers ? 'Настроить & В заказ' : 'В заказ'}</span>
+              <span>{say(hasModifiers ? 'Выбрать и заказать' : 'В заказ')}</span>
             </button>
           )}
         </div>

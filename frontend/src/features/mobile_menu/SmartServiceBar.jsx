@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, CreditCard, ShoppingBag, CheckCircle, X, ChevronRight } from 'lucide-react';
 import { useUI } from '../../context/UIConfigContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { menuService } from '../../services/menuService';
+import { TableField } from './TableField';
+import { TableBill } from './TableBill';
+import { allowedCalls, tableMode, tokenForTable } from './menuRules';
 
 export const SmartServiceBar = ({
   restaurantSlug,
@@ -9,6 +13,8 @@ export const SmartServiceBar = ({
   tableSignature = '',
   guestSessionId = '',
   cartCount = 0,
+  hasOrder = false,
+  bill = null,
   hidden = false,
   callTypesEnabled = ['waiter', 'bill', 'sommelier', 'hookah', 'admin'],
   availableTables = [],
@@ -17,6 +23,7 @@ export const SmartServiceBar = ({
   onOpenCart,
   onSetTableNumber
 }) => {
+  const { say } = useLanguage();
   const ui = useUI();
   const bar = ui?.service_bar || {};
   // Скрытая планка убирает вызовы, но не корзину: иначе набранный заказ нельзя открыть
@@ -29,7 +36,6 @@ export const SmartServiceBar = ({
   const [modalType, setModalType] = useState('WAITER'); // 'WAITER' | 'BILL'
   const [specialistType, setSpecialistType] = useState('waiter'); // 'waiter' | 'sommelier' | 'hookah' | 'admin'
   const [table, setTable] = useState(tableNumber || '');
-  const [isEditingTable, setIsEditingTable] = useState(false);
   const [remainingCooldown, setRemainingCooldown] = useState(0);
 
   useEffect(() => {
@@ -65,7 +71,8 @@ export const SmartServiceBar = ({
     return () => clearInterval(timer);
   }, [table, restaurantSlug, isCooldownEnabled, cooldownDuration, specialistType]);
 
-  const isTableFromQr = Boolean(table);
+  const needsScan = tableMode({ tableNumber, signature: tableSignature, tableCheck: bar.table_check }) === 'scan';
+  const canAskBill = bar.show_request_bill_btn !== false && callTypesEnabled.includes('bill');
   const [billMethod, setBillMethod] = useState('card'); // 'card' | 'cash'
   const [npsRating, setNpsRating] = useState(null); // null — гость ещё не ставил оценку
   const [guestNote, setGuestNote] = useState('');
@@ -79,13 +86,14 @@ export const SmartServiceBar = ({
 
   const handleSendServiceRequest = async () => {
     if (!table.trim()) {
-      alert('Пожалуйста, укажите номер стола');
+      setToastMessage(say('Укажите номер стола'));
+      setTimeout(() => setToastMessage(null), 4000);
       return;
     }
 
     // Cooldown Anti-spam Protection (if enabled)
     if (modalType === 'WAITER' && isCooldownEnabled && remainingCooldown > 0) {
-      setToastMessage(`⏳ Вызов уже отправлен, к вам идут (повторный вызов через ${remainingCooldown} сек)`);
+      setToastMessage(say('Вызов уже отправлен, к вам идут. Повторить можно через {n} сек', { n: remainingCooldown }));
       setTimeout(() => setToastMessage(null), 4000);
       setIsModalOpen(false);
       return;
@@ -140,7 +148,7 @@ export const SmartServiceBar = ({
 
       await menuService.createServiceRequest(restaurantSlug, {
         table_number: table.trim(),
-        table_token: tableSignature || undefined,
+        table_token: tokenForTable(table, tableNumber, tableSignature),
         guest_session_id: guestSessionId || undefined,
         request_type: reqType,
         guest_comment: comment,
@@ -156,23 +164,20 @@ export const SmartServiceBar = ({
       }
 
       setIsModalOpen(false);
-      let toast = `🛎️ Официант вызван к столу №${table.trim()}!`;
-      if (modalType === 'BILL') {
-        toast = `💳 Счёт (${billMethod === 'card' ? 'карта' : 'наличные'}) запрошен для стола №${table.trim()}!`;
-      } else if (specialistType === 'sommelier') {
-        toast = `🍷 Сомелье приглашён к столу №${table.trim()}!`;
-      } else if (specialistType === 'hookah') {
-        toast = `💨 Кальянный мастер приглашён к столу №${table.trim()}!`;
-      } else if (specialistType === 'admin') {
-        toast = `👔 Администратор приглашён к столу №${table.trim()}!`;
-      }
+      const names = { waiter: 'Официант', sommelier: 'Сомелье', hookah: 'Кальянщик', admin: 'Управляющий' };
+      const called = (Array.isArray(bar.staff_call_buttons) ? bar.staff_call_buttons : bar.custom_call_buttons || [])
+        .find((b) => b.id === specialistType)?.label || names[specialistType] || names.waiter;
+      const toast = modalType === 'BILL'
+        ? say('Счёт принесут к столу №{n}', { n: table.trim() })
+        : say('{m}: вызов отправлен, стол №{n}', { m: say(called), n: table.trim() });
 
       setToastMessage(toast);
       setTimeout(() => setToastMessage(null), 4500);
       setGuestNote('');
       setNpsRating(null);
     } catch (err) {
-      alert('Ошибка отправки вызова: ' + err.message);
+      setToastMessage(err.message);
+      setTimeout(() => setToastMessage(null), 6000);
     } finally {
       setIsSubmitting(false);
     }
@@ -180,8 +185,8 @@ export const SmartServiceBar = ({
 
   // Демонтаж из DOM: если ни одна кнопка не разрешена лицензией/конфигом и корзина пуста
   const hasAnyAction =
-    (canDispatch && (bar.show_call_waiter_btn !== false || bar.show_request_bill_btn !== false)) ||
-    (canOrder && bar.show_cart_btn !== false && cartCount > 0);
+    (canDispatch && (bar.show_call_waiter_btn !== false || canAskBill)) ||
+    (canOrder && bar.show_cart_btn !== false && (cartCount > 0 || hasOrder));
 
   if (!hasAnyAction) return null;
 
@@ -257,16 +262,16 @@ export const SmartServiceBar = ({
             <Bell size={15} color={isCooldownEnabled && remainingCooldown > 0 ? '#10b981' : 'var(--accent-gold)'} />
             <span>
               {isCooldownEnabled && remainingCooldown > 0
-                ? `В пути (${remainingCooldown}с)`
-                : cartCount > 0
-                ? 'Официант'
-                : 'Позвать официанта'}
+                ? say('В пути ({n}с)', { n: remainingCooldown })
+                : cartCount > 0 || hasOrder
+                ? say('Официант')
+                : say('Позвать официанта')}
             </span>
           </button>
         )}
 
         {/* Request Bill button */}
-        {canDispatch && bar.show_request_bill_btn !== false && (
+        {canDispatch && canAskBill && (
           <button
             onClick={() => handleOpenAction('BILL')}
             style={{
@@ -289,12 +294,12 @@ export const SmartServiceBar = ({
             }}
           >
             <CreditCard size={15} color="var(--accent-gold)" />
-            <span>Счёт</span>
+            <span>{say('Счёт')}</span>
           </button>
         )}
 
         {/* Floating Cart Button (shows if items in cart) */}
-        {canOrder && bar.show_cart_btn !== false && cartCount > 0 && (
+        {canOrder && bar.show_cart_btn !== false && (cartCount > 0 || hasOrder) && (
           <button
             onClick={onOpenCart}
             style={{
@@ -315,7 +320,7 @@ export const SmartServiceBar = ({
             }}
           >
             <ShoppingBag size={16} strokeWidth={2.5} />
-            <span>Заказ ({cartCount})</span>
+            <span>{cartCount > 0 ? say('Заказ ({n})', { n: cartCount }) : say('Мой заказ')}</span>
           </button>
         )}
       </div>
@@ -349,6 +354,9 @@ export const SmartServiceBar = ({
               display: 'flex',
               flexDirection: 'column',
               gap: '16px',
+              maxHeight: '92dvh',
+              overflowY: 'auto',
+              paddingBottom: 'calc(24px + env(safe-area-inset-bottom))',
               pointerEvents: isSubmitting ? 'none' : 'auto',
               opacity: isSubmitting ? 0.6 : 1,
               transition: 'opacity 0.2s ease'
@@ -362,7 +370,7 @@ export const SmartServiceBar = ({
                   <CreditCard size={20} color="var(--accent-gold)" />
                 )}
                 <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '22px', color: '#fff', margin: 0 }}>
-                  {modalType === 'WAITER' ? 'Вызов официанта' : 'Запрос счёта'}
+                  {modalType === 'WAITER' ? say('Вызов персонала') : say('Запрос счёта')}
                 </h3>
               </div>
               <button
@@ -384,121 +392,15 @@ export const SmartServiceBar = ({
               </button>
             </div>
 
-            {/* Table Number with QR Lock */}
-            {isTableFromQr && !isEditingTable ? (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  backgroundColor: 'rgba(212, 175, 55, 0.08)',
-                  borderRadius: '12px',
-                  padding: '10px 14px',
-                  border: '1px solid rgba(212, 175, 55, 0.25)'
-                }}
-              >
-                <span style={{ fontSize: '13px', color: '#fff' }}>
-                  Стол: <strong style={{ color: 'var(--accent-gold)', fontSize: '15px' }}>№{table}</strong>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginLeft: '6px' }}>(зафиксирован по QR)</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Вы действительно пересели за другой стол? Пожалуйста, меняйте номер только если сменили место.')) {
-                      setIsEditingTable(true);
-                    }
-                  }}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.08)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '8px',
-                    padding: '4px 10px',
-                    color: 'var(--text-muted)',
-                    fontSize: '11px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Изменить
-                </button>
-              </div>
-            ) : (
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  Номер вашего стола *
-                </label>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                  <input
-                    type="text"
-                    placeholder="Например: 12 или VIP-2"
-                    value={table}
-                    onChange={(e) => setTable(e.target.value)}
-                    style={{
-                      flex: 1,
-                      backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                      border: '1px solid rgba(212, 175, 55, 0.3)',
-                      borderRadius: '12px',
-                      padding: '12px 14px',
-                      color: '#fff',
-                      fontSize: '15px',
-                      fontWeight: '700',
-                      outline: 'none'
-                    }}
-                  />
-                  {isEditingTable && (
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingTable(false)}
-                      style={{
-                        background: 'rgba(212, 175, 55, 0.15)',
-                        border: '1px solid var(--accent-gold)',
-                        borderRadius: '10px',
-                        padding: '0 12px',
-                        color: 'var(--accent-gold)',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      Готово
-                    </button>
-                  )}
-                </div>
-                {/* Quick table pick buttons */}
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {(availableTables && availableTables.length > 0
-                    ? availableTables
-                    : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '15', 'VIP-1', 'VIP-2']
-                  ).map((num) => (
-                    <button
-                      key={num}
-                      type="button"
-                      onClick={() => {
-                        setTable(num);
-                        if (isEditingTable) setIsEditingTable(false);
-                      }}
-                      style={{
-                        background: table === num ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.06)',
-                        color: table === num ? '#000' : 'var(--text-muted)',
-                        border: '1px solid rgba(255, 255, 255, 0.1)',
-                        borderRadius: '8px',
-                        padding: '4px 10px',
-                        fontSize: '12px',
-                        fontWeight: '700',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {num}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <TableField tableNumber={tableNumber} signature={tableSignature} table={table} onChange={setTable} availableTables={availableTables} />
+
+            {modalType === 'BILL' && <TableBill bill={bill} canSplit={false} />}
 
             {/* If WAITER, choose specialist: Waiter, Sommelier, Hookah Master, Admin */}
             {modalType === 'WAITER' && (
               <div>
                 <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                  Кого пригласить к столу?
+                  {say('Кого позвать')}
                 </label>
                 {(() => {
                   let allButtons = [];
@@ -527,6 +429,7 @@ export const SmartServiceBar = ({
                     allButtons = [...displaySpecialists, ...customButtons];
                   }
 
+                  allButtons = allowedCalls(allButtons, callTypesEnabled);
                   if (allButtons.length === 0) {
                     return null;
                   }
@@ -557,7 +460,7 @@ export const SmartServiceBar = ({
                             }}
                           >
                             <span style={{ fontSize: '20px' }}>{s.icon}</span>
-                            <span>{s.label}</span>
+                            <span>{say(s.label)}</span>
                           </button>
                         );
                       })}
@@ -572,7 +475,7 @@ export const SmartServiceBar = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                    Способ оплаты
+                    {say('Способ оплаты')}
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <button
@@ -589,7 +492,7 @@ export const SmartServiceBar = ({
                         cursor: 'pointer'
                       }}
                     >
-                      💳 Банковская карта
+                      {say('Карта')}
                     </button>
                     <button
                       type="button"
@@ -605,7 +508,7 @@ export const SmartServiceBar = ({
                         cursor: 'pointer'
                       }}
                     >
-                      💵 Наличные
+                      {say('Наличные')}
                     </button>
                   </div>
                 </div>
@@ -615,10 +518,10 @@ export const SmartServiceBar = ({
                   <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '14px', padding: '12px 14px', border: '1px solid rgba(212, 175, 55, 0.15)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                       <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: '600' }}>
-                        Оцените ваш визит сегодня:
+                        {say('Как прошёл визит')}
                       </span>
                       <span style={{ fontSize: '11px', color: npsRating === null || npsRating >= 4 ? 'var(--accent-gold)' : '#f87171', fontWeight: '700' }}>
-                        {npsRating === null ? 'Нажмите на звезду' : npsRating === 5 ? 'Превосходно! ✨' : npsRating === 4 ? 'Хорошо 👍' : 'Есть замечания ⚠️'}
+                        {npsRating === null ? say('Нажмите на звезду') : npsRating === 5 ? say('Отлично') : npsRating === 4 ? say('Хорошо') : say('Есть замечания')}
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
@@ -653,7 +556,7 @@ export const SmartServiceBar = ({
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                   <label style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {modalType === 'WAITER' ? 'Быстрые просьбы к официанту:' : 'Комментарий к счёту:'}
+                    {modalType === 'WAITER' ? say('Быстрые просьбы') : say('Комментарий')}
                   </label>
                 </div>
 
@@ -689,7 +592,7 @@ export const SmartServiceBar = ({
                             cursor: 'pointer'
                           }}
                         >
-                          {isSelected ? `✓ ${req}` : `+ ${req}`}
+                          {isSelected ? `✓ ${say(req)}` : `+ ${say(req)}`}
                         </button>
                       );
                     })}
@@ -699,7 +602,7 @@ export const SmartServiceBar = ({
                 {bar.show_comment_input !== false && (
                   <input
                     type="text"
-                    placeholder={modalType === 'WAITER' ? 'Своя просьба / принести бокалы...' : 'Нужен раздельный чек / по безналу...'}
+                    placeholder={modalType === 'WAITER' ? say('Своя просьба') : say('Например, раздельный счёт')}
                     value={guestNote}
                     onChange={(e) => setGuestNote(e.target.value)}
                     style={{
@@ -736,10 +639,10 @@ export const SmartServiceBar = ({
                 <span style={{ fontSize: '18px' }}>⏳</span>
                 <div>
                   <div style={{ color: 'var(--accent-gold)', fontWeight: '700' }}>
-                    Официант уже уведомлен и идет к вам
+                    {say('К вам уже идут')}
                   </div>
                   <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)', marginTop: '2px' }}>
-                    Повторный вызов будет доступен через <b>{remainingCooldown} сек</b>.
+                    {say('Позвать ещё раз можно через {n} сек', { n: remainingCooldown })}
                   </div>
                 </div>
               </div>
@@ -751,28 +654,28 @@ export const SmartServiceBar = ({
                 ? bar.staff_call_buttons
                 : (bar.custom_call_buttons || []);
               const matchedBtn = staffButtons.find((b) => b.id === specialistType);
-              const matchedLabel = matchedBtn ? `${matchedBtn.icon ? matchedBtn.icon + ' ' : ''}Вызвать: ${matchedBtn.label}` : null;
+              const matchedLabel = matchedBtn ? say('Позвать: {n}', { n: say(matchedBtn.label) }) : null;
 
               const actionButtonText = isSubmitting
-                ? 'Отправка...'
+                ? say('Отправляем…')
                 : (modalType === 'WAITER' && isCooldownEnabled && remainingCooldown > 0)
-                ? `⏳ Вызов уже отправлен (${remainingCooldown}с)`
+                ? say('В пути ({n}с)', { n: remainingCooldown })
                 : modalType === 'BILL'
-                ? 'Запросить счёт'
+                ? say('Попросить счёт')
                 : matchedLabel
                 ? matchedLabel
                 : specialistType === 'sommelier'
-                ? '🍷 Пригласить сомелье'
+                ? say('Позвать: {n}', { n: say('Сомелье') })
                 : specialistType === 'hookah'
-                ? '💨 Пригласить кальянщика'
+                ? say('Позвать: {n}', { n: say('Кальянщик') })
                 : specialistType === 'admin'
-                ? '👔 Пригласить управляющего'
-                : '🛎️ Позвать официанта';
+                ? say('Позвать: {n}', { n: say('Управляющий') })
+                : say('Позвать официанта');
 
               return (
                 <button
                   onClick={handleSendServiceRequest}
-                  disabled={isSubmitting || (modalType === 'WAITER' && isCooldownEnabled && remainingCooldown > 0)}
+                  disabled={isSubmitting || needsScan || (modalType === 'WAITER' && isCooldownEnabled && remainingCooldown > 0)}
                   style={{
                     width: '100%',
                     background: (modalType === 'WAITER' && isCooldownEnabled && remainingCooldown > 0)

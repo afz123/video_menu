@@ -29,7 +29,7 @@ class Context:
 
 
 def access(module: str, *permissions: str):
-    """Достаточно любого из перечисленных прав."""
+    """Достаточно любого из перечисленных прав. Без прав — любой вошедший сотрудник заведения."""
     async def dependency(slug: str, admin: AdminSession = Depends(get_current_admin),
                          db: AsyncSession = Depends(get_db)) -> Context:
         from app.api.v1.restaurants import find_restaurant_by_slug
@@ -39,7 +39,8 @@ def access(module: str, *permissions: str):
         check_restaurant_access(admin, restaurant.id)
         require_module(restaurant, module)
         granted = admin.permissions or []
-        check_permission(admin, next((p for p in permissions if p in granted), permissions[0]))
+        if permissions:
+            check_permission(admin, next((p for p in permissions if p in granted), permissions[0]))
         cfg = await get_settings(db, restaurant.id)
         await db.commit()  # справочники по умолчанию сохраняются, блокировка их создания снимается
         return Context(db=db, restaurant=restaurant, settings=cfg, user=(admin.username or admin.role)[:64])

@@ -9,9 +9,10 @@ export const CategoryDrawer = ({
   categories,
   activeCategoryId,
   onSelectCategory,
-  onOpenBooking
+  onOpenBooking,
+  onOpenMyBooking
 }) => {
-  const { t } = useLanguage();
+  const { t, say } = useLanguage();
   const ui = useUI();
   const header = ui?.header || {};
 
@@ -90,10 +91,10 @@ export const CategoryDrawer = ({
             </div>
             <div>
               <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#fff', margin: 0 }}>
-                Разделы меню
+                {say('Разделы меню')}
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                Всего {categories.length} категорий
+                {say('Разделов: {n}', { n: categories.length })}
               </p>
             </div>
           </div>
@@ -152,7 +153,7 @@ export const CategoryDrawer = ({
                     : '1px solid rgba(255, 255, 255, 0.06)',
                   color: isActive ? 'var(--accent-gold-light)' : 'var(--text-main)',
                   cursor: 'pointer',
-                  textAlign: 'left',
+                  textAlign: 'start',
                   transition: 'all 0.2s ease'
                 }}
               >
@@ -172,7 +173,7 @@ export const CategoryDrawer = ({
                       {t(cat.name)}
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      {dishCount} {dishCount === 1 ? 'позиция' : dishCount < 5 ? 'позиции' : 'позиций'}
+                      {cat.schedule_start && cat.schedule_end ? say('Блюд: {n}, подаём {m}', { n: dishCount, m: `${cat.schedule_start}–${cat.schedule_end}` }) : say('Блюд: {n}', { n: dishCount })}
                     </div>
                   </div>
                 </div>
@@ -225,9 +226,15 @@ export const CategoryDrawer = ({
               }}
             >
               <Calendar size={16} />
-              <span>Забронировать стол онлайн</span>
+              <span>{say('Забронировать стол')}</span>
             </button>
           </div>
+        )}
+        {header.show_my_booking !== false && onOpenMyBooking && (
+          <button type="button" onClick={() => { onClose(); onOpenMyBooking(); }}
+            style={{ marginTop: '8px', width: '100%', minHeight: '48px', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.16)', background: 'transparent', color: 'var(--text-main)', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
+            {say('Моя бронь')}
+          </button>
         )}
       </div>
 

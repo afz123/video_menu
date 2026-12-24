@@ -150,6 +150,28 @@ const Journal = ({ svc, supplier, card, run, busy }) => {
   );
 };
 
+/** Брак, найденный после приёмки: в накладную его уже не добавить. */
+const NewClaim = ({ svc, supplier, ingredients, run, busy }) => {
+  const [form, setForm] = useState({});
+  const set = (key) => (value) => setForm({ ...form, [key]: value });
+  const ready = form.ingredient_id && parseAmount(form.quantity) > 0 && (form.reason || '').trim().length > 1;
+  return (
+    <Panel title="Новая рекламация">
+      <div className="bo-row" style={{ alignItems: 'flex-end' }}>
+        <Field label="Товар"><Select value={form.ingredient_id} placeholder="Выберите" onChange={set('ingredient_id')} options={ingredients.map((i) => ({ value: i.id, label: `${i.name}, ${i.unit}` }))} /></Field>
+        <Field label="Количество"><Input value={form.quantity} inputMode="decimal" onChange={set('quantity')} /></Field>
+        <Field label="Цена за единицу"><Input value={form.price} inputMode="decimal" onChange={set('price')} /></Field>
+        <Field label="Что не так"><Input value={form.reason} onChange={set('reason')} /></Field>
+        <Button kind="primary" disabled={busy || !ready} onClick={async () => {
+          const ok = await run(() => svc.createClaim(supplier.id, { ingredient_id: Number(form.ingredient_id), quantity: parseAmount(form.quantity), price: parseAmount(form.price) || 0, reason: form.reason.trim() }), 'Рекламация записана');
+          if (ok) setForm({});
+        }}>Записать</Button>
+      </div>
+      <p className="bo-hint">Рекламация не меняет остаток. Испорченный товар спишите на складе или оформите возврат поставщику.</p>
+    </Panel>
+  );
+};
+
 /** Карточка поставщика: надёжность, переписка, цены, брак, дела и расчёты. */
 export const SupplierCard = ({ svc, supplier, restaurant, purchases, ingredients, currency, onEdit, onClose, onChanged }) => {
   const [view, setView] = useState('main');
@@ -179,6 +201,7 @@ export const SupplierCard = ({ svc, supplier, restaurant, purchases, ingredients
           { id: 'claims', label: `Рекламации (${card.claims.length})` }, { id: 'notes', label: 'Дела и звонки' }, { id: 'money', label: 'Накладные и оплаты' }]} />
         {view === 'main' && <Messages supplier={supplier} restaurant={restaurant} purchases={purchases} card={card} />}
         {view === 'prices' && <Prices svc={svc} supplier={supplier} card={card} ingredients={raw} currency={currency} run={run} busy={busy} />}
+        {view === 'claims' && <NewClaim svc={svc} supplier={supplier} ingredients={raw} run={run} busy={busy} />}
         {view === 'claims' && <Panel title="Рекламации"><ClaimsTable rows={card.claims} svc={svc} run={run} busy={busy} currency={currency} /></Panel>}
         {view === 'notes' && <Journal svc={svc} supplier={supplier} card={card} run={run} busy={busy} />}
         {view === 'money' && <div className="bo-grid">

@@ -1,18 +1,21 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, ChevronDown, Check, Sparkles } from 'lucide-react';
 
-const MONTH_NAMES_RU = [
-  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
-  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
-];
-
-const MONTH_NAMES_GENITIVE_RU = [
-  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
-  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
-];
-
-const WEEKDAY_NAMES_RU = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-const WEEKDAY_FULL_RU = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+/** Месяцы и дни недели на языке гостя. */
+const dateNames = (lang) => {
+  const locale = lang === 'tj' ? 'tg' : lang;
+  const name = (options, year, month, day) => new Intl.DateTimeFormat(locale, options).format(new Date(year, month, day));
+  const months = [...Array(12).keys()];
+  const days = [...Array(7).keys()]; // 4 января 2026 — воскресенье
+  return {
+    MONTH_NAMES: months.map((m) => name({ month: 'long' }, 2026, m, 1)),
+    // В русском «5 января», а не «5 январь»: родительный падеж появляется только рядом с числом
+    MONTH_NAMES_GENITIVE: months.map((m) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).formatToParts(new Date(2026, m, 1)).find((x) => x.type === 'month').value),
+    WEEKDAY_NAMES: days.map((d) => name({ weekday: 'short' }, 2026, 0, 4 + d)),
+    WEEKDAY_FULL: days.map((d) => name({ weekday: 'long' }, 2026, 0, 4 + d))
+  };
+};
 
 // Safe date helpers avoiding timezone shifts
 const formatDateISO = (d) => {
@@ -33,11 +36,14 @@ export const LuxuryDatePicker = ({
   onChange,
   minDate = new Date().toISOString().split('T')[0],
   maxDate = null,
-  label = 'Дата визита:',
+  label = '',
   showPills = true,
   pillsCount = 7,
   compact = false
 }) => {
+  const { currentLang, say } = useLanguage();
+  const { MONTH_NAMES, MONTH_NAMES_GENITIVE, WEEKDAY_NAMES, WEEKDAY_FULL } = useMemo(() => dateNames(currentLang), [currentLang]);
+  const mondayFirst = [...WEEKDAY_NAMES.slice(1), WEEKDAY_NAMES[0]];
   const containerRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
 
@@ -85,15 +91,15 @@ export const LuxuryDatePicker = ({
       const iso = formatDateISO(d);
 
       let labelText = '';
-      if (iso === todayISO) labelText = 'Сегодня';
-      else if (iso === tomorrowISO) labelText = 'Завтра';
-      else labelText = WEEKDAY_NAMES_RU[d.getDay()];
+      if (iso === todayISO) labelText = say('Сегодня');
+      else if (iso === tomorrowISO) labelText = say('Завтра');
+      else labelText = WEEKDAY_NAMES[d.getDay()];
 
       pills.push({
         iso,
         dateNum: d.getDate(),
-        monthShort: MONTH_NAMES_GENITIVE_RU[d.getMonth()].slice(0, 3),
-        weekday: WEEKDAY_NAMES_RU[d.getDay()],
+        monthShort: MONTH_NAMES_GENITIVE[d.getMonth()].slice(0, 3),
+        weekday: WEEKDAY_NAMES[d.getDay()],
         label: labelText,
         isWeekend: d.getDay() === 0 || d.getDay() === 6
       });
@@ -157,26 +163,26 @@ export const LuxuryDatePicker = ({
   };
 
   const formattedSelectedText = useMemo(() => {
-    if (!value) return 'Выберите дату';
+    if (!value) return say('Выберите дату');
     const day = selectedDateObj.getDate();
-    const month = MONTH_NAMES_GENITIVE_RU[selectedDateObj.getMonth()];
-    const weekday = WEEKDAY_FULL_RU[selectedDateObj.getDay()];
+    const month = MONTH_NAMES_GENITIVE[selectedDateObj.getMonth()];
+    const weekday = WEEKDAY_FULL[selectedDateObj.getDay()];
     const year = selectedDateObj.getFullYear();
 
     if (compact) {
-      if (value === todayISO) return `Сегодня (${day} ${month.slice(0, 3)})`;
-      if (value === tomorrowISO) return `Завтра (${day} ${month.slice(0, 3)})`;
+      if (value === todayISO) return `${say('Сегодня')} (${day} ${month.slice(0, 3)})`;
+      if (value === tomorrowISO) return `${say('Завтра')} (${day} ${month.slice(0, 3)})`;
       return `${day} ${month.slice(0, 3)} ${year}`;
     }
 
     if (value === todayISO) {
-      return `Сегодня, ${day} ${month} (${weekday})`;
+      return `${say('Сегодня')}, ${day} ${month} (${weekday})`;
     }
     if (value === tomorrowISO) {
-      return `Завтра, ${day} ${month} (${weekday})`;
+      return `${say('Завтра')}, ${day} ${month} (${weekday})`;
     }
     return `${day} ${month} ${year}, ${weekday}`;
-  }, [value, selectedDateObj, todayISO, tomorrowISO, compact]);
+  }, [value, selectedDateObj, todayISO, tomorrowISO, compact, currentLang]);
 
   if (compact) {
     return (
@@ -252,7 +258,7 @@ export const LuxuryDatePicker = ({
                 <ChevronLeft size={16} />
               </button>
               <span style={{ fontFamily: 'var(--font-serif)', fontSize: '15px', fontWeight: '600' }}>
-                {MONTH_NAMES_RU[viewMonth]} {viewYear}
+                {MONTH_NAMES[viewMonth]} {viewYear}
               </span>
               <button
                 type="button"
@@ -276,7 +282,7 @@ export const LuxuryDatePicker = ({
 
             {/* Weekdays */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px', textAlign: 'center', marginBottom: '6px' }}>
-              {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((wd, idx) => (
+              {mondayFirst.map((wd, idx) => (
                 <div key={wd} style={{ fontSize: '10px', fontWeight: '700', color: idx >= 5 ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.4)' }}>
                   {wd}
                 </div>
@@ -328,14 +334,14 @@ export const LuxuryDatePicker = ({
                 onClick={() => { onChange(todayISO); setIsOpen(false); }}
                 style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#fff', borderRadius: '6px', padding: '4px 8px', fontSize: '11px', cursor: 'pointer' }}
               >
-                Сегодня
+                {say('Сегодня')}
               </button>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--accent-gold)', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}
               >
-                Закрыть
+                {say('Закрыть')}
               </button>
             </div>
           </div>
@@ -363,7 +369,7 @@ export const LuxuryDatePicker = ({
               }}
             >
               <Sparkles size={12} />
-              <span>Ближайший визит</span>
+              <span>{say('Ближайший')}</span>
             </span>
           )}
         </div>
@@ -415,7 +421,7 @@ export const LuxuryDatePicker = ({
               {formattedSelectedText}
             </div>
             <div style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '2px' }}>
-              Нажмите для выбора другого дня в календаре
+              {say('Другой день можно выбрать в календаре')}
             </div>
           </div>
         </div>
@@ -559,7 +565,7 @@ export const LuxuryDatePicker = ({
                   color: '#fff'
                 }}
               >
-                {MONTH_NAMES_RU[viewMonth]} {viewYear}
+                {MONTH_NAMES[viewMonth]} {viewYear}
               </span>
             </div>
 
@@ -594,7 +600,7 @@ export const LuxuryDatePicker = ({
               marginBottom: '8px'
             }}
           >
-            {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((wd, idx) => (
+            {mondayFirst.map((wd, idx) => (
               <div
                 key={wd}
                 style={{
@@ -721,7 +727,7 @@ export const LuxuryDatePicker = ({
                   cursor: 'pointer'
                 }}
               >
-                Сегодня
+                {say('Сегодня')}
               </button>
               <button
                 type="button"
@@ -739,7 +745,7 @@ export const LuxuryDatePicker = ({
                   cursor: 'pointer'
                 }}
               >
-                Завтра
+                {say('Завтра')}
               </button>
             </div>
 
@@ -756,7 +762,7 @@ export const LuxuryDatePicker = ({
                 padding: '4px 8px'
               }}
             >
-              Закрыть
+              {say('Закрыть')}
             </button>
           </div>
         </div>

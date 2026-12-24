@@ -4,9 +4,10 @@ import { MODULES } from '../../context/ModuleContext';
 // Экраны учёта грузятся отдельно: гостю с телефоном они не нужны
 const panel = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
 
-/** Управляющий видит всё, остальным нужно право. Те же правила проверяет сервер. */
+/** Управляющий видит всё, остальным нужно право. Страница без права открыта каждому сотруднику. Те же правила проверяет сервер. */
 export const canOpen = (tab, role, permissions) =>
-  ['superadmin', 'manager'].includes(role) || (permissions || []).some((p) => p === '*' || p === tab.permission);
+  ['superadmin', 'manager'].includes(role) || !tab.permission
+  || (permissions || []).some((p) => p === '*' || p === tab.permission);
 
 /** Вкладки учёта: лицензия (module), флаг конструктора интерфейса (flag) и право сотрудника (permission). */
 export const BACKOFFICE_TABS = [
@@ -20,5 +21,6 @@ export const BACKOFFICE_TABS = [
   { id: 'delivery', permission: 'manage_delivery', label: 'Доставка', module: MODULES.DELIVERY, flag: 'show_delivery_tab', Component: panel(() => import('./DeliveryPanel'), 'DeliveryPanel') },
   { id: 'guests', permission: 'manage_guests', label: 'Гости и бонусы', module: MODULES.LOYALTY, flag: 'show_guests_tab', Component: panel(() => import('./GuestsPanel'), 'GuestsPanel') },
   { id: 'team', permission: 'manage_payroll', label: 'График и зарплата', module: MODULES.STAFF, flag: 'show_team_tab', Component: panel(() => import('./TeamPanel'), 'TeamPanel') },
-  { id: 'audit', permission: 'manage_settings', label: 'Журнал действий', module: MODULES.MENU, flag: 'show_audit_tab', Component: panel(() => import('./AuditPanel'), 'AuditPanel') }
+  { id: 'audit', permission: 'manage_settings', label: 'Журнал действий', module: MODULES.MENU, flag: 'show_audit_tab', Component: panel(() => import('./AuditPanel'), 'AuditPanel') },
+  { id: 'my_work', label: 'Моя смена', module: MODULES.STAFF, flag: 'show_my_work_tab', Component: panel(() => import('./MyWorkPanel'), 'MyWorkPanel') }
 ];

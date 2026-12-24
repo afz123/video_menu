@@ -14,7 +14,8 @@ const TYPES = {
   call_hookah: 'Вызов кальянного мастера',
   call_admin: 'Вызов администратора',
   request_bill_card: 'Счёт, оплата картой',
-  request_bill_cash: 'Счёт, оплата наличными'
+  request_bill_cash: 'Счёт, оплата наличными',
+  feedback: 'Оценка гостя'
 };
 
 export const isOrder = (req) => req.request_type === 'order' || req.request_type === 'repeat_order';

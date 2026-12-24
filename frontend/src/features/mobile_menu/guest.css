@@ -1,0 +1,38 @@
+/* Окна гостя: поиск, стол, счёт, бронь. Кнопки не ниже 44px: их нажимают одной рукой. */
+.gs-veil { position: fixed; inset: 0; z-index: 115; background: rgba(0, 0, 0, .75); display: flex; align-items: flex-end; justify-content: center; }
+.gs-sheet { width: 100%; max-width: 560px; max-height: 92dvh; overflow-y: auto; background: #121217; border: 1px solid var(--glass-border); border-bottom: 0; border-radius: 20px 20px 0 0; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; color: var(--text-main); }
+.gs-sheet.tall { height: 92dvh; }
+.gs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gs-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.gs-icon { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--glass-border-subtle); border-radius: 12px; background: transparent; color: var(--text-main); cursor: pointer; }
+.gs-input { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 12px; background: rgba(0, 0, 0, .35); color: var(--text-main); font: inherit; font-size: 16px; color-scheme: dark; }
+.gs-label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-muted); }
+.gs-btn { min-height: 48px; padding: 10px 16px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 12px; background: transparent; color: var(--text-main); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.gs-btn.main { border-color: transparent; background: var(--accent-gold); color: #09090b; }
+.gs-btn.bad { color: #fca5a5; border-color: rgba(252, 165, 165, .4); }
+.gs-btn:disabled { opacity: .5; cursor: default; }
+.gs-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.gs-chip { min-height: 44px; padding: 8px 14px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 12px; background: transparent; color: var(--text-main); font: inherit; font-size: 14px; cursor: pointer; }
+.gs-chip[aria-pressed="true"] { border-color: var(--accent-gold); color: var(--accent-gold); background: rgba(212, 175, 55, .12); }
+.gs-found { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 0; border: 0; border-bottom: 1px solid var(--glass-border-subtle); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.gs-found img { flex: none; width: 56px; height: 56px; border-radius: 10px; object-fit: cover; background: rgba(255, 255, 255, .06); }
+.gs-found b { display: block; font-size: 15px; font-weight: 600; }
+.gs-found small { color: var(--text-muted); font-size: 13px; }
+.gs-found > span:nth-of-type(1) { flex: 1; min-width: 0; }
+.gs-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gs-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.gs-row > span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gs-row small { display: block; color: var(--text-muted); font-size: 13px; }
+.gs-row.muted { color: var(--text-muted); }
+.gs-row.total { font-size: 18px; font-weight: 600; color: var(--text-main); }
+.gs-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--glass-border); border-radius: 14px; background: rgba(255, 255, 255, .03); text-align: start; }
+.gs-card h3 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-main); }
+.gs-note { margin: 0; font-size: 14px; color: var(--text-muted); line-height: 1.5; }
+.gs-note.bad { color: #fca5a5; }
+.gs-note.warn { color: #fcd34d; }
+.gs-stars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.gs-stars button { min-height: 48px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px; background: transparent; color: rgba(255, 255, 255, .4); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.gs-stars button[aria-pressed="true"] { border-color: var(--accent-gold); color: var(--accent-gold); }
+.gs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gs-actions > * { flex: 1 1 140px; }
+.gs-veil :focus-visible, .gs-card :focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 2px; }
