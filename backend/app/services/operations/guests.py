@@ -92,6 +92,19 @@ async def settle(db: AsyncSession, order: SalesOrder, user: str) -> None:
     await record(db, guest, "EARN", money(max(ZERO, paid) * rules.bonus_earn_percent / 100), user, order.id)
 
 
+async def revert_part(db: AsyncSession, order: SalesOrder, user: str, unspent: Decimal, paid_before: Decimal,
+                      paid_after: Decimal) -> None:
+    """Возврат части счёта: лишнее списание возвращается, начисление уменьшается вместе с оплатой."""
+    guest = await locked_guest(db, order.guest_id) if order.guest_id else None
+    if guest is None:
+        return
+    earned = money((await db.execute(select(func.coalesce(func.sum(BonusEntry.amount), 0)).where(
+        BonusEntry.order_id == order.id, BonusEntry.kind == "EARN"))).scalar())
+    kept = money(earned * max(ZERO, paid_after) / paid_before) if paid_before > 0 else ZERO
+    await record(db, guest, "SPEND", unspent, user, order.id, "Возврат части счёта")
+    await record(db, guest, "EARN", kept - earned, user, order.id, "Возврат части счёта")
+
+
 async def revert(db: AsyncSession, order: SalesOrder, user: str) -> None:
     """Возврат счёта возвращает списанное и забирает начисленное."""
     if order.guest_id is None:

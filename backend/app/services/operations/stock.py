@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dish import Dish
 from app.models.operations import (
-    DishProduction, Ingredient, PurchaseOrder, RecipeLine, StockBalance, StockDocument,
+    DishProduction, Ingredient, PurchaseOrder, RecipeLine, SalesOrder, SalesOrderItem, StockBalance, StockDocument,
     StockDocumentLine, StockMovement, SupplierPrice, Warehouse,
 )
 from app.services.operations.common import ZERO, get_settings, lock_operations, money, qty
@@ -300,6 +300,40 @@ async def _apply_receipt_to_order(db: AsyncSession, doc: StockDocument, sign: in
         order.status = "SENT"
 
 
+async def available_stock(db: AsyncSession, restaurant_id: int, book: RecipeBook) -> dict[int, Decimal]:
+    """
+    Свободный остаток: склад минус то, что уже заказано в открытых счетах. Склад списывается только при оплате,
+    поэтому без вычета два стола могли бы заказать одну и ту же последнюю порцию.
+    """
+    warehouse = await default_warehouse(db, restaurant_id)
+    free = defaultdict(lambda: ZERO, {i: b.quantity for i, b in (await load_balances(db, warehouse.id)).items()})
+    for dish_id, quantity, options in (await db.execute(
+            select(SalesOrderItem.dish_id, SalesOrderItem.quantity, SalesOrderItem.options)
+            .join(SalesOrder, SalesOrder.id == SalesOrderItem.order_id)
+            .where(SalesOrder.restaurant_id == restaurant_id, SalesOrder.status == "OPEN",
+                   SalesOrderItem.status != "CANCELLED", SalesOrderItem.dish_id.isnot(None)))).all():
+        for ingredient_id, amount in book.dish_consumption(dish_id, quantity, options or []).items():
+            free[ingredient_id] -= amount
+    return free
+
+
+async def check_stock(db: AsyncSession, restaurant_id: int, cart: list[dict]) -> None:
+    """Не даёт заказать больше, чем есть продуктов. Работает вместе с автостопом: он включён, когда учёт ведут точно."""
+    if not (await get_settings(db, restaurant_id)).auto_stop_list:
+        return
+    book = await RecipeBook.load(db, restaurant_id)
+    free, short = await available_stock(db, restaurant_id, book), []
+    for line in cart:
+        portion = book.dish_consumption(line["dish_id"], 1, line["_options"])
+        left = min((int(free[i] / q) for i, q in portion.items() if q > 0), default=None)
+        if left is not None and left < line["quantity"]:
+            short.append(f"«{line['name']}», осталось порций: {max(0, left)}")
+        for ingredient_id, amount in portion.items():
+            free[ingredient_id] -= amount * line["quantity"]
+    if short:
+        raise HTTPException(status_code=409, detail=f"Не хватает продуктов: {'; '.join(short)}. Измените количество.")
+
+
 async def refresh_stop_list(db: AsyncSession, restaurant_id: int) -> None:
     """
     Автостоп: снимает с продажи блюда, на порцию которых не хватает сырья, и возвращает их после прихода.
@@ -309,16 +343,15 @@ async def refresh_stop_list(db: AsyncSession, restaurant_id: int) -> None:
     if not cfg.auto_stop_list:
         return
     await db.flush()
-    warehouse = await default_warehouse(db, restaurant_id)
-    stock = await load_balances(db, warehouse.id)
     book = await RecipeBook.load(db, restaurant_id)
+    stock = await available_stock(db, restaurant_id, book)
     production = {p.dish_id: p for p in (await db.execute(
         select(DishProduction).where(DishProduction.restaurant_id == restaurant_id))).scalars().all()}
     dishes = (await db.execute(
         select(Dish).where(Dish.restaurant_id == restaurant_id, Dish.id.in_(list(book.by_dish))))).scalars().all()
     for dish in dishes:
         need = book.dish_consumption(dish.id, 1)
-        enough = all(i in stock and stock[i].quantity >= q for i, q in need.items())
+        enough = all(stock[i] >= q for i, q in need.items())
         state = production.get(dish.id)
         if not enough and dish.is_available:
             if state is None:

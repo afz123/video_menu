@@ -39,6 +39,7 @@ class DiningTable(Base):
     
     photo_url = Column(String(512), nullable=True)  # Фото конкретного стола или вид с этого места
     features = Column(JSON, default=list)           # ["У окна", "Диваны", "Рядом с роялем"]
+    waiter = Column(String(64), nullable=True)      # логин официанта, за которым закреплён стол
     
     is_active = Column(Boolean, default=True)
 

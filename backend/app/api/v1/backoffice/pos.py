@@ -1,26 +1,31 @@
 """Зал, счета, оплата и кассовые смены."""
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.api.v1.backoffice.deps import Context, access
+from app.core.security import AdminSession, check_permission, get_current_admin
 from app.core.licensing import ModuleAccess
 from app.models.dish import Dish
-from app.models.operations import CashShift, FinanceCategory, FinanceTransaction, PaymentMethod, SalesOrder
+from app.models.admin_user import AdminUser
+from app.models.operations import CashShift, FinanceCategory, FinanceTransaction, PaymentMethod, SalesOrder, SalesOrderItem, StaffMember
 from app.models.reservation import DiningTable, TableReservation, TableZone
 from app.models.service_request import ServiceRequest
 from app.services.operations import guests, orders as svc, reports
-from app.services.operations.common import business_date, iso, lock_operations, money, owned
+from app.services.operations.common import business_date, iso, lock_operations, money, owned, period_bounds
 from app.services.telegram_service import TelegramService
 
 router = APIRouter(prefix="/pos", tags=["Back-office: касса"])
 operate = access(ModuleAccess.POS, "operate_pos")
 control = access(ModuleAccess.POS, "cancel_orders")
 loyalty = access(ModuleAccess.LOYALTY, "operate_pos")
+
+
+CALL_VISIBLE_HOURS = 6      # забытый вчерашний вызов не должен висеть на столе
 
 
 class CartLine(BaseModel):
@@ -34,7 +39,8 @@ class CartLine(BaseModel):
 class AddItems(BaseModel):
     table_number: str = Field(min_length=1, max_length=32)
     guests_count: Optional[int] = Field(None, ge=1, le=500)
-    items: List[CartLine] = Field(min_length=1)
+    items: List[CartLine] = Field(min_length=1, max_length=100)
+    client_key: Optional[str] = Field(None, min_length=8, max_length=64)   # один на отправку: повтор не удвоит заказ
 
 
 class OrderPatch(BaseModel):
@@ -53,9 +59,16 @@ class Reason(BaseModel):
     write_off: bool = False
 
 
+class RefundLine(BaseModel):
+    item_id: int
+    quantity: int = Field(ge=1, le=svc.MAX_LINE_QUANTITY)
+
+
 class Refund(BaseModel):
     reason: str = Field(min_length=2, max_length=160)
     restock: bool = False
+    items: List[RefundLine] = []             # пусто — вернуть весь счёт
+    method_id: Optional[int] = None          # пусто — тем способом, которым заплатили больше
 
 
 class PaymentLine(BaseModel):
@@ -66,6 +79,31 @@ class PaymentLine(BaseModel):
 class Payment(BaseModel):
     payments: List[PaymentLine] = []
     tip_amount: Optional[Decimal] = Field(None, ge=0, le=Decimal("999999999"))
+    waiter: Optional[str] = Field(None, max_length=64)
+
+
+class TableWaiter(BaseModel):
+    tables: List[str] = Field(min_length=1, max_length=500)
+    waiter: Optional[str] = Field(None, max_length=64)      # пусто — открепить
+
+
+async def known_waiter(ctx: "Context", login: str) -> str:
+    """Продажи считаются по логину, поэтому опечатка в нём оставила бы официанта без процента."""
+    login = login.strip()
+    if login not in {w["login"] for w in await waiters(ctx)}:
+        raise HTTPException(status_code=400, detail="Такого сотрудника нет в ресторане")
+    return login
+
+
+async def waiters(ctx: "Context") -> list[dict]:
+    """Кого можно назначить официантом: сотрудники с логином и учётные записи ресторана."""
+    names = {login: name for login, name in (await ctx.db.execute(select(StaffMember.login, StaffMember.name).where(
+        StaffMember.restaurant_id == ctx.rid, StaffMember.is_active.is_(True), StaffMember.login.isnot(None)))).all()}
+    for login in (await ctx.db.execute(select(AdminUser.username).where(
+            AdminUser.restaurant_id == ctx.rid, AdminUser.is_active.is_(True)))).scalars().all():
+        names.setdefault(login, login)
+    names.setdefault(ctx.user, ctx.user)
+    return [{"login": login, "name": name} for login, name in sorted(names.items(), key=lambda x: x[1])]
 
 
 class ShiftOpen(BaseModel):
@@ -97,7 +135,8 @@ def order_json(o: SalesOrder) -> dict:
                    "amount": i.unit_price * i.quantity, "options": i.options or [], "comment": i.comment,
                    "station": i.station, "status": i.status, "cancel_reason": i.cancel_reason,
                    "price_verified": i.price_verified, "created_at": iso(i.created_at)} for i in o.items],
-        "payments": [{"method": p.method_name, "amount": p.amount, "created_at": iso(p.created_at)} for p in o.payments],
+        "refunded_amount": -sum((p.amount for p in o.payments if p.amount < 0), Decimal(0)),
+        "payments": [{"method_id": p.method_id, "method": p.method_name, "amount": p.amount, "created_at": iso(p.created_at)} for p in o.payments],
     }
 
 
@@ -142,24 +181,44 @@ async def floor(ctx: Context = Depends(operate)):
 
     by_table = {o.table_number: o for o in opened}
     known = {t.table_number for t, _ in tables}
-    result = [{"table_number": t.table_number, "zone": z.name, "floor": z.floor, "capacity": t.max_capacity,
+    result = [{"table_number": t.table_number, "zone": z.name, "floor": z.floor, "capacity": t.max_capacity, "waiter": t.waiter,
                "order": order_brief(by_table[t.table_number]) if t.table_number in by_table else None,
                "next_booking": next(({"time": b.start_time, "guest": b.guest_name, "guests": b.guests_count}
                                      for b in bookings if b.table_id == t.id), None)} for t, z in tables]
     # Счета за столами, которых нет на схеме, терять нельзя
-    result += [{"table_number": o.table_number, "zone": "Доставка и самовывоз" if o.source in svc.OFF_PREMISE else "Вне схемы", "floor": None, "capacity": None,
+    result += [{"table_number": o.table_number, "zone": "Доставка и самовывоз" if o.source in svc.OFF_PREMISE else "Вне схемы", "floor": None, "capacity": None, "waiter": None,
                 "order": order_brief(o), "next_booking": None} for o in opened if o.table_number not in known]
+    # Гость ждёт: кассир видит это на карте зала, а не только в списке вызовов
+    calls: dict[str, set] = {}
+    for table, kind in (await ctx.db.execute(select(ServiceRequest.table_number, ServiceRequest.request_type).where(
+            ServiceRequest.restaurant_id == ctx.rid, ServiceRequest.status.in_(["PENDING", "ACKNOWLEDGED"]),
+            ServiceRequest.request_type.notin_(["order", "repeat_order"]),
+            ServiceRequest.created_at >= datetime.utcnow() - timedelta(hours=CALL_VISIBLE_HOURS)))).all():
+        calls.setdefault(table, set()).add("bill" if "bill" in kind else "call")
+    for row in result:
+        row["wants_bill"], row["calls_waiter"] = ("bill" in calls.get(row["table_number"], ())), ("call" in calls.get(row["table_number"], ()))
     shift = await svc.open_shift(ctx.db, ctx.rid)
     methods = (await ctx.db.execute(select(PaymentMethod).where(
         PaymentMethod.restaurant_id == ctx.rid, PaymentMethod.is_active.is_(True)).order_by(PaymentMethod.id))).scalars().all()
     return {"currency": ctx.restaurant.currency, "tables": result,
-            "shift": await shift_json(ctx, shift) if shift else None,
+            "shift": await shift_json(ctx, shift) if shift else None, "waiters": await waiters(ctx), "me": ctx.user,
             "payment_methods": [{"id": m.id, "name": m.name, "is_cash": m.is_cash} for m in methods]}
 
 
 @router.get("/orders")
-async def list_orders(status: Optional[str] = None, limit: int = 100, ctx: Context = Depends(operate)):
+async def list_orders(status: Optional[str] = None, limit: int = 100, search: str = "", date_from: Optional[date] = None,
+                      date_to: Optional[date] = None, ctx: Context = Depends(operate)):
+    """История счетов. search — номер счёта, стол или официант."""
     query = select(SalesOrder).where(SalesOrder.restaurant_id == ctx.rid)
+    text = search.strip()
+    if text:
+        found = [SalesOrder.table_number.ilike(f"%{text}%"), SalesOrder.waiter.ilike(f"%{text}%")]
+        if text.isdigit() and len(text) < 10:
+            found.append(SalesOrder.id == int(text))
+        query = query.where(or_(*found))
+    if date_from or date_to:
+        start, end = period_bounds(ctx.settings, date_from or date_to, date_to or date_from)
+        query = query.where(SalesOrder.opened_at >= start, SalesOrder.opened_at < end)
     if status:
         query = query.where(SalesOrder.status == status)
     rows = (await ctx.db.execute(query.order_by(SalesOrder.id.desc()).limit(max(1, min(limit, 500))))).scalars().all()
@@ -176,6 +235,13 @@ async def add_items(data: AddItems, background: BackgroundTasks, ctx: Context = 
     """Официант принимает заказ: позиции попадают в счёт стола и тикетом на экран кухни."""
     db, restaurant = ctx.db, ctx.restaurant
     await lock_operations(db, ctx.rid)
+    if data.client_key:
+        sent = (await db.execute(
+            select(SalesOrder).join(SalesOrderItem, SalesOrderItem.order_id == SalesOrder.id)
+            .join(ServiceRequest, ServiceRequest.id == SalesOrderItem.service_request_id)
+            .where(ServiceRequest.restaurant_id == ctx.rid, ServiceRequest.client_key == data.client_key))).scalars().first()
+        if sent:
+            return order_json(sent)
     ids = {line.dish_id for line in data.items}
     query = select(Dish).where(Dish.restaurant_id == ctx.rid, Dish.id.in_(ids))
     if "postgresql" in db.bind.dialect.name:
@@ -198,7 +264,7 @@ async def add_items(data: AddItems, background: BackgroundTasks, ctx: Context = 
         restaurant_id=ctx.rid, table_number=table, request_type="repeat_order" if existing else "order",
         cart_items=svc.public_cart(cart), subtotal_amount=float(subtotal), service_charge_amount=float(service),
         total_amount=float(subtotal + service), currency=restaurant.currency or "TJS", status="PENDING",
-        acknowledged_by=ctx.user)
+        acknowledged_by=ctx.user, client_key=data.client_key)
     db.add(request)
     await db.flush()
     order = await svc.add_ticket(db, restaurant, request, cart, "STAFF", ctx.user, data.guests_count)
@@ -207,14 +273,17 @@ async def add_items(data: AddItems, background: BackgroundTasks, ctx: Context = 
 
 
 @router.patch("/orders/{order_id}")
-async def update_order(order_id: int, data: OrderPatch, ctx: Context = Depends(operate)):
+async def update_order(order_id: int, data: OrderPatch, admin: AdminSession = Depends(get_current_admin),
+                       ctx: Context = Depends(operate)):
     order = await locked_order(ctx, order_id)
     if order.status != "OPEN":
         raise HTTPException(status_code=409, detail="Счёт уже закрыт")
     if data.guests_count is not None:
         order.guests_count = data.guests_count
-    if data.waiter is not None:
-        order.waiter = data.waiter.strip() or None
+    if data.waiter is not None and (data.waiter.strip() or None) != order.waiter:
+        if order.waiter:
+            check_permission(admin, "cancel_orders")   # иначе чужие продажи и чаевые можно забрать себе
+        order.waiter = await known_waiter(ctx, data.waiter) if data.waiter.strip() else None
     if data.table_number is not None:
         order = await svc.move_order(ctx.db, order, data.table_number.strip())
     await ctx.db.commit()
@@ -224,6 +293,8 @@ async def update_order(order_id: int, data: OrderPatch, ctx: Context = Depends(o
 @router.post("/orders/{order_id}/pay")
 async def pay(order_id: int, data: Payment, ctx: Context = Depends(operate)):
     order = await locked_order(ctx, order_id)
+    if data.waiter and not order.waiter:
+        order.waiter = await known_waiter(ctx, data.waiter)
     result = await svc.pay_order(ctx.db, order, [p.model_dump() for p in data.payments], ctx.user, data.tip_amount)
     await ctx.db.commit()
     return {**order_json(order), **result}
@@ -306,11 +377,33 @@ async def cancel_order(order_id: int, data: Reason, ctx: Context = Depends(contr
 
 @router.post("/orders/{order_id}/refund")
 async def refund(order_id: int, data: Refund, background: BackgroundTasks, ctx: Context = Depends(control)):
+    """Возврат всего счёта или отдельных позиций."""
     order = await locked_order(ctx, order_id)
-    await svc.refund_order(ctx.db, order, data.reason, ctx.user, data.restock)
+    if data.items:
+        quantities = {line.item_id: line.quantity for line in data.items}
+        amount = await svc.refund_items(ctx.db, order, quantities, data.reason, ctx.user, data.restock, data.method_id)
+    else:
+        amount = order.total
+        await svc.refund_order(ctx.db, order, data.reason, ctx.user, data.restock)
     await ctx.db.commit()
-    await tell_owner(ctx, background, reports.refund_text(ctx.restaurant, order, data.reason, ctx.user))
-    return order_json(order)
+    await tell_owner(ctx, background, reports.refund_text(ctx.restaurant, order, amount, data.reason, ctx.user))
+    return {**order_json(order), "refund": amount}
+
+
+@router.put("/tables/waiter")
+async def assign_tables(data: TableWaiter, admin: AdminSession = Depends(get_current_admin), ctx: Context = Depends(operate)):
+    """Закрепляет столы за официантом: заказы по QR сразу идут ему. Свои столы официант берёт сам, чужие меняет менеджер."""
+    login = await known_waiter(ctx, data.waiter) if data.waiter else None
+    rows = (await ctx.db.execute(select(DiningTable).where(
+        DiningTable.restaurant_id == ctx.rid, DiningTable.table_number.in_([t.strip() for t in data.tables])))).scalars().all()
+    if not rows:
+        raise HTTPException(status_code=404, detail="Стол не найден")
+    if login not in (None, ctx.user) or any(t.waiter not in (None, ctx.user) for t in rows):
+        check_permission(admin, "cancel_orders")
+    for table in rows:
+        table.waiter = login
+    await ctx.db.commit()
+    return {"tables": [t.table_number for t in rows], "waiter": login}
 
 
 @router.get("/shifts")

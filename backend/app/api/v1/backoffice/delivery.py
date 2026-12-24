@@ -1,6 +1,6 @@
 """Доставка и самовывоз: рабочее место сотрудника."""
 from decimal import Decimal
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -19,10 +19,16 @@ operate = access(ModuleAccess.DELIVERY, "manage_delivery", "operate_pos")
 manage = access(ModuleAccess.DELIVERY, "manage_delivery")
 
 
+class OptionRef(BaseModel):
+    """Группа нужна, когда опции с одинаковым именем есть у соуса и у сыра."""
+    name: str = Field(max_length=160)
+    group: Optional[str] = Field(None, max_length=160)
+
+
 class DeliveryLine(BaseModel):
-    dish_id: int
+    dish_id: Union[int, Annotated[str, Field(pattern=r"^pairing_[0-9]{1,9}_[0-9]+$", max_length=64)]]   # блюдо или рекомендация к нему
     quantity: int = Field(1, ge=1, le=MAX_LINE_QUANTITY)
-    options: List[str] = Field([], max_length=50)
+    options: List[Union[str, OptionRef]] = Field([], max_length=50)
     comment: Optional[str] = Field(None, max_length=300)
 
 
@@ -34,6 +40,7 @@ class DeliveryIn(BaseModel):
     comment: Optional[str] = Field(None, max_length=500)
     due_time: Optional[str] = Field(None, max_length=5)
     items: List[DeliveryLine] = Field(min_length=1, max_length=100)
+    client_key: Optional[str] = Field(None, min_length=8, max_length=64)
 
 
 class DeliveryAction(BaseModel):

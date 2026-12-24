@@ -45,3 +45,8 @@ export const missingField = (form, kind) => {
   if (form.guest_phone.replace(/\D/g, '').length < 7) return 'guest_phone';
   return kind === 'DELIVERY' && !form.address.trim() ? 'address' : null;
 };
+
+/** Опции с группой: «Двойной» может быть и у соуса, и у сыра, а цены у них разные. */
+export const deliveryOptions = (chosen) => (chosen || [])
+  .map((o) => (typeof o === 'string' ? { name: o } : { name: o.name || o.optionName, group: o.group || o.modifierName || null }))
+  .filter((o) => typeof o.name === 'string' && o.name);

@@ -11,11 +11,11 @@ from app.core.database import get_db
 from app.core.security import get_current_admin, check_permission, check_restaurant_access
 from app.models.restaurant import Restaurant
 from app.models.reservation import TableReservation, DiningTable, TableZone
-from app.services.reservation_service import ReservationService
+from app.services.reservation_service import MAX_ACTIVE_PER_PHONE, MAX_DAYS_AHEAD, MAX_GUESTS, ReservationService
 from app.services.telegram_service import TelegramService
 from app.core.licensing import module_enabled, require_module, ModuleAccess
 from app.services.operations.common import lock_operations, restaurant_now
-from app.services.operations.guests import remember
+from app.services.operations.guests import phone_key, remember
 
 logger = logging.getLogger("video_menu.reservations")
 
@@ -40,6 +40,20 @@ async def get_restaurant_by_slug(slug: str, db: AsyncSession) -> Restaurant:
                 return r
         raise HTTPException(status_code=404, detail="Ресторан не найден")
     return restaurant
+
+
+def opening_hours(restaurant: Restaurant) -> Optional[str]:
+    return ((restaurant.theme_config or {}).get("contact_info") or {}).get("hours")
+
+
+def guests_number(value: Any) -> int:
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Укажите число гостей цифрами")
+    if not 1 <= count <= MAX_GUESTS:
+        raise HTTPException(status_code=400, detail=f"Число гостей — от 1 до {MAX_GUESTS}")
+    return count
 
 
 @router.get("/zones")
@@ -140,7 +154,7 @@ async def get_slots(
         enable_pacing=enable_pacing,
         max_pacing_tables=max_pacing_tables,
         now=await restaurant_now(db, restaurant.id),
-        hours=((restaurant.theme_config or {}).get("contact_info") or {}).get("hours")
+        hours=opening_hours(restaurant)
     )
 
     # Список доступных зон с фото и столами для интерактивного плана
@@ -203,7 +217,7 @@ async def create_reservation(
 
     guest_name = (payload.get("guest_name") or "").strip()
     guest_phone = (payload.get("guest_phone") or "").strip()
-    if not guest_name or len(guest_phone) < 6:
+    if not guest_name or not 6 <= len(guest_phone) <= 32 or len(guest_name) > 128:
         raise HTTPException(status_code=400, detail="Укажите корректное имя и номер телефона")
 
     date_str = payload.get("reservation_date")
@@ -212,15 +226,23 @@ async def create_reservation(
         raise HTTPException(status_code=400, detail="reservation_date и start_time обязательны")
 
     try:
-        datetime.strptime(date_str, "%Y-%m-%d")
+        # Приводим к виду «2026-01-05» и «09:00»: дальше время сравнивается как текст
+        day = datetime.strptime(date_str, "%Y-%m-%d")
         start_dt = datetime.strptime(start_time, "%H:%M")
-    except ValueError:
+        date_str, start_time = day.strftime("%Y-%m-%d"), start_dt.strftime("%H:%M")
+    except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Некорректный формат даты или времени")
 
-    if f"{date_str} {start_time}" < (await restaurant_now(db, restaurant.id)).strftime("%Y-%m-%d %H:%M"):
+    now = await restaurant_now(db, restaurant.id)
+    if f"{date_str} {start_time}" < now.strftime("%Y-%m-%d %H:%M"):
         raise HTTPException(status_code=400, detail="Это время уже прошло. Выберите другое.")
+    if day > now + timedelta(days=MAX_DAYS_AHEAD):
+        raise HTTPException(status_code=400, detail="Так далеко вперёд столы ещё не бронируют")
+    if not ReservationService.is_open_at(opening_hours(restaurant), start_time):
+        first, last = ReservationService.booking_hours(opening_hours(restaurant))
+        raise HTTPException(status_code=400, detail=f"Столы бронируют с {first} до {last}. Выберите другое время.")
 
-    guests_count = int(payload.get("guests_count", 2))
+    guests_count = guests_number(payload.get("guests_count", 2))
     turnover_minutes = ReservationService.get_turnover_duration(guests_count)
     end_time = (start_dt + timedelta(minutes=turnover_minutes)).strftime("%H:%M")
 
@@ -230,6 +252,12 @@ async def create_reservation(
     preferred_table_id = int(raw_table) if raw_table is not None and str(raw_table).isdigit() else None
 
     async with get_reservation_lock():
+        key = phone_key(guest_phone) or guest_phone
+        upcoming = (await db.execute(select(TableReservation.guest_phone).where(
+            TableReservation.restaurant_id == restaurant.id, TableReservation.status.in_(["PENDING", "CONFIRMED"]),
+            TableReservation.reservation_date >= now.strftime("%Y-%m-%d")))).scalars().all()
+        if sum((phone_key(p) or p) == key for p in upcoming) >= MAX_ACTIVE_PER_PHONE:
+            raise HTTPException(status_code=429, detail="На этот номер уже есть несколько броней. Позвоните в ресторан, чтобы добавить ещё.")
         # Умный подбор свободного стола с защитой от пересечений
         assigned_table = await ReservationService.assign_table_for_booking(
             db=db,
@@ -268,14 +296,14 @@ async def create_reservation(
             zone_id=zone_id or (assigned_table.zone_id if assigned_table else None),
             guest_name=guest_name,
             guest_phone=guest_phone,
-            guest_email=payload.get("guest_email"),
+            guest_email=str(payload["guest_email"])[:128] if payload.get("guest_email") else None,
             guests_count=guests_count,
             reservation_date=date_str,
             start_time=start_time,
             end_time=end_time,
             duration_minutes=turnover_minutes,
-            source=payload.get("source", "MOBILE_QR"),
-            guest_wishes=payload.get("guest_wishes"),
+            source=str(payload.get("source") or "MOBILE_QR")[:32],
+            guest_wishes=str(payload["guest_wishes"])[:1000] if payload.get("guest_wishes") else None,
             status="PENDING"
         )
         db.add(reservation)

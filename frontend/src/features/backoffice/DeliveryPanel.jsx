@@ -96,7 +96,7 @@ const Rules = ({ svc }) => {
   );
 };
 
-export const DeliveryPanel = ({ slug, dishes, restaurantName }) => {
+export const DeliveryPanel = ({ slug, dishes, restaurantName, can = () => true }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
   const [view, setView] = useState('active');
   const [bill, setBill] = useState(null);
@@ -120,7 +120,7 @@ export const DeliveryPanel = ({ slug, dishes, restaurantName }) => {
       <Switcher value={view} onChange={(v) => { setView(v); setBill(null); }} items={[
         { id: 'active', label: 'В работе' }, { id: 'new', label: 'Новый заказ' }, { id: 'history', label: 'История' }, { id: 'rules', label: 'Условия' }]} />
       <Note note={note} error={list.error} />
-      {bill && <OrderCard key={bill.id} svc={svc} order={bill} methods={methods} restaurantName={restaurantName}
+      {bill && <OrderCard key={bill.id} canControl={can('cancel_orders')} svc={svc} order={bill} methods={methods} restaurantName={restaurantName}
         onChanged={async (r) => { if (r?.items) setBill(r); await list.reload(); }} />}
       {bill && <div><Button onClick={() => setBill(null)}>Закрыть карточку счёта</Button></div>}
       {view === 'active' && (rows.length

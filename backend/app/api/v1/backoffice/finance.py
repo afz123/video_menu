@@ -10,7 +10,8 @@ from sqlalchemy import select
 
 from app.api.v1.backoffice.deps import Context, access, add_transaction
 from app.core.licensing import ModuleAccess
-from app.models.operations import FinanceAccount, FinanceCategory, FinanceTransaction, PaymentMethod, Supplier
+from app.models.operations import FinanceAccount, FinanceCategory, FinanceTransaction, PaymentMethod, PayrollEntry, Supplier
+from app.models.operations import CashShift
 from app.services.operations import analytics
 from app.services.operations.common import (
     ZERO, business_date, iso, lock_operations, money, owned, period_bounds, system_category, zone,
@@ -42,6 +43,10 @@ class Transfer(BaseModel):
     to_account_id: int
     amount: Decimal = Amount
     comment: Optional[str] = Field(None, max_length=256)
+
+
+class Reversal(BaseModel):
+    reason: str = Field(min_length=2, max_length=160)
 
 
 class AccountIn(BaseModel):
@@ -89,7 +94,12 @@ async def list_transactions(date_from: date, date_to: date, account_id: Optional
         query = query.where(FinanceTransaction.account_id == account_id)
     rows = (await ctx.db.execute(query.order_by(FinanceTransaction.occurred_at.desc(), FinanceTransaction.id.desc())
                                  .limit(500))).scalars().all()
-    return [{"id": t.id, "account": t.account.name, "category": t.category.name, "kind": t.category.kind,
+    reversed_ids = set((await ctx.db.execute(select(FinanceTransaction.reverses_id).where(
+        FinanceTransaction.restaurant_id == ctx.rid, FinanceTransaction.reverses_id.in_([t.id for t in rows])))).scalars().all())
+    return [{"reverses_id": t.reverses_id, "is_reversed": t.id in reversed_ids,
+             "can_reverse": t.id not in reversed_ids and t.reverses_id is None and t.order_id is None
+             and t.category.kind != "cash_diff",
+             "id": t.id, "account": t.account.name, "category": t.category.name, "kind": t.category.kind,
              "amount": t.amount, "occurred_at": iso(t.occurred_at), "comment": t.comment, "order_id": t.order_id,
              "supplier_id": t.supplier_id, "created_by": t.created_by} for t in rows]
 
@@ -114,6 +124,39 @@ async def create_transaction(data: TransactionIn, ctx: Context = Depends(finance
                                 moment, comment=data.comment)
     await ctx.db.commit()
     return {"id": row.id}
+
+
+@router.post("/transactions/{transaction_id}/reverse")
+async def reverse_transaction(transaction_id: int, data: Reversal, ctx: Context = Depends(finance)):
+    """
+    Исправляет ошибочную операцию встречной, той же датой: журнал не переписывается, а отчёт периода становится верным.
+    Перевод отменяется с обеих сторон.
+    """
+    await lock_operations(ctx.db, ctx.rid)
+    row = await owned(ctx.db, FinanceTransaction, transaction_id, ctx.rid, "Операция")
+    if row.reverses_id is not None or (await ctx.db.execute(select(FinanceTransaction.id).where(
+            FinanceTransaction.reverses_id == row.id))).first():
+        raise HTTPException(status_code=409, detail="Эта операция уже исправлена")
+    if row.order_id is not None:
+        raise HTTPException(status_code=409, detail="Оплату счёта исправляют возвратом в кассе")
+    if row.category.kind == "cash_diff":
+        raise HTTPException(status_code=409, detail="Расхождение кассы появляется при пересчёте смены, вручную его не исправляют")
+    if (await ctx.db.execute(select(PayrollEntry.id).where(PayrollEntry.transaction_id == row.id))).first():
+        raise HTTPException(status_code=409, detail="Выплату сотруднику удаляют в разделе «Персонал»")
+    legs = [row] if row.transfer_key is None else (await ctx.db.execute(select(FinanceTransaction).where(
+        FinanceTransaction.restaurant_id == ctx.rid, FinanceTransaction.transfer_key == row.transfer_key))).scalars().all()
+    for leg in legs:
+        shift = await ctx.db.get(CashShift, leg.shift_id) if leg.shift_id else None
+        if shift is not None and shift.status == "CLOSED":
+            raise HTTPException(status_code=409, detail=f"Смена №{shift.id} закрыта и пересчитана. Проведите доход или расход сегодняшним днём")
+    for leg in legs:
+        ctx.db.add(FinanceTransaction(
+            restaurant_id=ctx.rid, account_id=leg.account_id, category_id=leg.category_id, amount=-leg.amount,
+            occurred_at=leg.occurred_at, comment=f"Исправление операции №{leg.id}: {data.reason}"[:256],
+            supplier_id=leg.supplier_id, shift_id=leg.shift_id, transfer_key=leg.transfer_key, reverses_id=leg.id,
+            created_by=ctx.user))
+    await ctx.db.commit()
+    return {"reversed": [leg.id for leg in legs]}
 
 
 @router.post("/supplier-payments")

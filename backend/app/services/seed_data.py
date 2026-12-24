@@ -351,6 +351,31 @@ async def ensure_reservation_tables_seeded(db, restaurant: Restaurant):
     await db.commit()
     logger.info("Default zones and dining tables seeded successfully for %s", restaurant.name)
 
+# Новые колонки одинаковы для PostgreSQL и SQLite: «таблица», «колонка», «тип»
+NEW_COLUMNS = [
+    ("service_requests", "client_key", "VARCHAR(64)"),
+    ("delivery_orders", "client_key", "VARCHAR(64)"),
+    ("dining_tables", "waiter", "VARCHAR(64)"),
+    ("finance_transactions", "reverses_id", "INTEGER"),
+]
+NEW_INDEXES = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_service_request_client_key ON service_requests (restaurant_id, client_key);",
+    "CREATE INDEX IF NOT EXISTS ix_finance_transactions_reverses_id ON finance_transactions (reverses_id);",
+]
+
+
+async def add_new_columns(conn, is_postgres: bool) -> None:
+    for table, column, kind in NEW_COLUMNS:
+        if is_postgres:
+            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind};"))
+        elif column not in {row[1] for row in (await conn.execute(text(f"PRAGMA table_info({table});"))).all()}:
+            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {kind};"))
+    if is_postgres:
+        await conn.execute(text("ALTER TABLE sales_orders ALTER COLUMN discount_percent TYPE NUMERIC(9, 6);"))
+    for statement in NEW_INDEXES:
+        await conn.execute(text(statement))
+
+
 async def seed_database():
 
     engine = await init_engine()
@@ -554,6 +579,8 @@ async def seed_database():
                 try:
                     await conn.execute(text(f"ALTER TABLE {column};"))
                 except Exception: pass
+
+        await add_new_columns(conn, is_postgres)
 
     session = await get_session()
     async with session as db:

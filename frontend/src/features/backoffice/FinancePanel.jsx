@@ -26,6 +26,11 @@ export const FinancePanel = ({ slug }) => {
   const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
   const accounts = (data?.accounts || []).map((a) => ({ value: a.id, label: `${a.name}, ${money(a.balance)}` }));
 
+  const reverse = (t) => {
+    const reason = window.prompt(`Исправить операцию на ${money(t.amount)}? Журнал сохранится, добавится встречная запись. Укажите причину`);
+    if (reason?.trim().length >= 2) run(() => svc.reverseTransaction(t.id, reason.trim()), 'Операция исправлена');
+  };
+
   const submit = () => run(async () => {
     const need = (value, text) => { if (!value) throw new Error(text); return value; };
     const amount = () => { const v = parseAmount(form.amount); if (!(v > 0)) throw new Error('Введите сумму больше нуля'); return v; };
@@ -76,7 +81,7 @@ export const FinancePanel = ({ slug }) => {
             <div className="bo-total" style={{ color: 'var(--text-main)', fontWeight: 600 }}><span>Валовая прибыль</span><span>{money(pnl.gross_profit)}</span></div>
             {pnl.lines.map((l) => <div className="bo-total" key={`${l.kind}-${l.name}`}><span>{l.name}</span><span>{money(l.amount)}</span></div>)}
             <div className="bo-total main"><span>Чистая прибыль</span><span>{money(pnl.net_profit)}</span></div>
-            <p className="bo-hint">Рентабельность {formatPercent(pnl.net_margin_percent)}. Закупки попадают сюда по мере продажи блюд, а не в день оплаты поставщику.</p>
+            <p className="bo-hint">Рентабельность {formatPercent(pnl.net_margin_percent)}. Закупки попадают сюда по мере продажи блюд, а не в день оплаты поставщику. Зарплата из раздела «График и зарплата» — когда заработана, а не когда выдана.</p>
           </Panel>
           <Panel title="Движение денег">
             <DataTable rows={data.cash_flow} rowKey={(r) => `${r.kind}-${r.name}`} empty="За период денег не двигали" columns={[
@@ -91,7 +96,8 @@ export const FinancePanel = ({ slug }) => {
         <Panel title="Операции">
           <DataTable rows={data.transactions} empty="Операций за период нет" columns={[
             { title: 'Когда', render: (t) => formatDateTime(t.occurred_at) }, { title: 'Счёт', render: (t) => t.account }, { title: 'Статья', render: (t) => t.category },
-            { title: 'Комментарий', render: (t) => t.comment || '—' }, { title: 'Кто', render: (t) => t.created_by || '—' }, { title: 'Сумма', num: true, render: (t) => money(t.amount) }]} />
+            { title: 'Комментарий', render: (t) => t.comment || '—' }, { title: 'Кто', render: (t) => t.created_by || '—' }, { title: 'Сумма', num: true, render: (t) => money(t.amount) },
+            { title: '', num: true, render: (t) => (t.is_reversed ? <Tag>Исправлена</Tag> : t.can_reverse && <Button small disabled={busy} onClick={() => reverse(t)}>Исправить</Button>) }]} />
         </Panel>
       </>}
     </div>

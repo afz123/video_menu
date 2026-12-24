@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MODULES, useModules } from '../../context/ModuleContext';
 import { backofficeService } from '../../services/backofficeService';
 import { Button, DataTable, Field, Input, Note, Panel, Select, Switcher, Tag, useAction, useRemote } from './shared';
-import { formatDateTime, formatMoney, minutesSince, parseAmount } from './format';
+import { formatDateTime, formatMoney, formatPercent, minutesSince, parseAmount } from './format';
 import { printBill } from './printBill';
+import { shareOfItems, splitEqually } from './split';
+import { createSendKey } from '../../services/sendKey';
 
 const ITEM_STATUS = {
   PENDING: ['Принят', ''], COOKING: ['Готовится', 'warning'], READY: ['Готов', 'good'],
@@ -125,7 +127,11 @@ export const DishPicker = ({ dishes, currency, busy, onSend }) => {
       )}
       {cart.map((l) => (
         <div className="bo-line" key={l.key}>
-          <div>{title(l.dish)}{l.options.length > 0 && <div className="bo-hint">{l.options.join(', ')}</div>}</div>
+          <div style={{ flex: 1 }}>
+            {title(l.dish)}{l.options.length > 0 && <div className="bo-hint">{l.options.join(', ')}</div>}
+            <Input value={l.comment} maxLength={500} placeholder="Комментарий кухне" aria-label={`Комментарий: ${title(l.dish)}`} style={{ marginTop: 6 }}
+              onChange={(comment) => setCart((c) => c.map((x) => (x.key === l.key ? { ...x, comment } : x)))} />
+          </div>
           <div className="bo-row" style={{ flexWrap: 'nowrap' }}>
             <Button small aria-label="Меньше" onClick={() => setCart((c) => c.map((x) => (x.key === l.key ? { ...x, quantity: x.quantity - 1 } : x)).filter((x) => x.quantity > 0))}>−</Button>
             <span>{l.quantity}</span>
@@ -135,7 +141,7 @@ export const DishPicker = ({ dishes, currency, busy, onSend }) => {
       ))}
       {cart.length > 0 && (
         <Button kind="primary" disabled={busy} onClick={async () => {
-          const sent = await onSend(cart.map((l) => ({ dish_id: l.dish.id, quantity: l.quantity, options: l.options })));
+          const sent = await onSend(cart.map((l) => ({ dish_id: l.dish.id, quantity: l.quantity, options: l.options, comment: l.comment?.trim() || null })));
           if (sent) setCart([]);
         }}>Отправить на кухню</Button>
       )}
@@ -143,17 +149,57 @@ export const DishPicker = ({ dishes, currency, busy, onSend }) => {
   );
 };
 
-const Payment = ({ order, methods, busy, onPay }) => {
+const Payment = ({ order, methods, waiters, busy, onPay }) => {
   const [rows, setRows] = useState([]);
+  const [tip, setTip] = useState(String(order.tip_amount || ''));
+  const [waiter, setWaiter] = useState('');
+  const [people, setPeople] = useState('2');
+  const [picked, setPicked] = useState(null); // { [item.id]: количество } — считаем долю одного гостя
+  const [part, setPart] = useState(null);     // сколько платит следующий гость
   const money = (v) => formatMoney(v, order.currency);
+  const tipAmount = tip.trim() ? parseAmount(tip) : 0;
+  const total = Math.round((order.total - order.tip_amount + (tipAmount || 0)) * 100) / 100;
   const paid = rows.reduce((sum, r) => sum + (parseAmount(r.amount) || 0), 0);
-  const left = Math.round((order.total - paid) * 100) / 100;
+  const left = Math.round((total - paid) * 100) / 100;
+  const next = part ? Math.min(part, left) : left;
+  const add = (m) => {
+    setRows([...rows, { key: Date.now(), method_id: m.id, name: m.name, amount: String(next) }]);
+    setPicked((p) => (p ? {} : p));
+  };
+  const active = order.items.filter((i) => i.status !== 'CANCELLED');
+  const choose = (item, step) => {
+    const value = { ...picked, [item.id]: (picked[item.id] || 0) + step };
+    setPicked(value);
+    setPart(shareOfItems(order, value) || null);
+  };
   return (
     <div className="bo" style={{ gap: 10 }}>
+      <div className="bo-row" style={{ alignItems: 'flex-end' }}>
+        <Field label="Чаевые"><Input value={tip} onChange={setTip} inputMode="decimal" placeholder="0" /></Field>
+        {!order.waiter && (
+          <Field label="Кто обслуживал"><Select value={waiter} onChange={setWaiter} placeholder="Тот, кто закрывает счёт"
+            options={waiters.map((w) => ({ value: w.login, label: w.name }))} /></Field>
+        )}
+      </div>
+      <div className="bo-row" style={{ alignItems: 'flex-end' }}>
+        <Field label="Разделить поровну, гостей"><Input value={people} onChange={setPeople} inputMode="numeric" /></Field>
+        <Button disabled={!(Number(people) >= 2 && Number(people) <= 100)} onClick={() => { setPicked(null); setPart(splitEqually(total, Number(people))[0]); }}>Поровну</Button>
+        <Button active={Boolean(picked)} onClick={() => { setPart(null); setPicked(picked ? null : {}); }}>По блюдам</Button>
+        {part && <Button onClick={() => { setPart(null); setPicked(null); }}>Платит один</Button>}
+      </div>
+      {picked && active.map((i) => (
+        <div className="bo-line" key={i.id}>
+          <span>{i.name}</span>
+          <div className="bo-row" style={{ flexWrap: 'nowrap' }}>
+            <Button small aria-label={`Меньше: ${i.name}`} disabled={!picked[i.id]} onClick={() => choose(i, -1)}>−</Button>
+            <span>{picked[i.id] || 0} из {i.quantity}</span>
+            <Button small aria-label={`Больше: ${i.name}`} disabled={(picked[i.id] || 0) >= i.quantity} onClick={() => choose(i, 1)}>+</Button>
+          </div>
+        </div>
+      ))}
+      <p className="bo-hint">{left > 0 ? `Следующая оплата: ${money(next)}. Выберите способ` : ''}</p>
       <div className="bo-row">
-        {methods.map((m) => (
-          <Button key={m.id} disabled={left <= 0} onClick={() => setRows([...rows, { key: Date.now(), method_id: m.id, name: m.name, amount: String(left) }])}>{m.name}</Button>
-        ))}
+        {methods.map((m) => <Button key={m.id} disabled={left <= 0} onClick={() => add(m)}>{m.name}</Button>)}
       </div>
       {rows.map((r) => (
         <div className="bo-row" key={r.key} style={{ alignItems: 'flex-end' }}>
@@ -162,7 +208,8 @@ const Payment = ({ order, methods, busy, onPay }) => {
         </div>
       ))}
       <p className="bo-hint">{left > 0 ? `Осталось внести ${money(left)}` : `Сдача ${money(-left)}`}</p>
-      <Button kind="primary" disabled={busy || left > 0} onClick={() => onPay({
+      <Button kind="primary" disabled={busy || left > 0 || tipAmount === null || tipAmount < 0} onClick={() => onPay({
+        tip_amount: tipAmount, waiter: waiter || null,
         payments: rows.map((r) => ({ method_id: r.method_id, amount: parseAmount(r.amount) })).filter((r) => r.amount > 0)
       })}>Закрыть счёт</Button>
     </div>
@@ -200,7 +247,7 @@ const GuestLine = ({ svc, order, busy, run }) => {
   );
 };
 
-export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) => {
+export const OrderCard = ({ svc, order, methods, waiters = [], canControl = true, onChanged, restaurantName }) => {
   const { hasModule } = useModules();
   const [mode, setMode] = useState(null); // { type, item }
   const [text, setText] = useState('');
@@ -212,20 +259,25 @@ export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) =>
   const isOpen = order.status === 'OPEN';
   const [label, tone] = ORDER_STATUS[order.status] || [order.status, ''];
   const active = order.items.filter((i) => i.status !== 'CANCELLED');
+  const picking = mode?.type === 'refund_items' ? mode.picked : {};
 
   const submit = () => run(async () => {
     if (mode.type === 'table') return svc.updateOrder(order.id, { table_number: value.trim() });
     if (mode.type === 'guests') return svc.updateOrder(order.id, { guests_count: Number(value) });
     if (mode.type === 'discount') return svc.discount(order.id, { percent: parseAmount(value), reason: text });
     if (mode.type === 'item') return svc.cancelItem(order.id, mode.item.id, { reason: text, write_off: flag });
+    if (mode.type === 'waiter') return svc.updateOrder(order.id, { waiter: value });
     if (mode.type === 'refund') return svc.refund(order.id, { reason: text, restock: flag });
+    if (mode.type === 'refund_items') return svc.refund(order.id, { reason: text, restock: flag,
+      items: Object.entries(picking).filter(([, n]) => n > 0).map(([id, n]) => ({ item_id: Number(id), quantity: n })) });
     return svc.cancelOrder(order.id, { reason: text, write_off: flag });
-  });
+  }, (r) => (r?.refund ? `Верните гостю ${money(r.refund)}` : undefined));
 
   const FORMS = {
     table: ['Новый номер стола', false, null], guests: ['Количество гостей', false, null],
     discount: ['Скидка, %', true, null], item: [null, true, 'Блюдо уже готово, списать продукты'],
-    cancel: [null, true, 'Блюда уже готовы, списать продукты'], refund: [null, true, 'Блюда не готовили, вернуть продукты на склад']
+    cancel: [null, true, 'Блюда уже готовы, списать продукты'], refund: [null, true, 'Блюда не готовили, вернуть продукты на склад'],
+    refund_items: [null, true, 'Блюда не готовили, вернуть продукты на склад'], waiter: ['Официант', false, null]
   };
   const form = mode && FORMS[mode.type];
 
@@ -233,7 +285,7 @@ export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) =>
     <Panel title={`${OFF_PREMISE.includes(order.source) ? '' : 'Стол '}${order.table_number}, счёт №${order.id}`} actions={<Tag tone={tone}>{label}</Tag>}>
       <Note note={note} />
       <p className="bo-hint">
-        {formatDateTime(order.opened_at)}. Гостей: {order.guests_count}. Официант: {order.waiter || 'не назначен'}
+        {formatDateTime(order.opened_at)}. Гостей: {order.guests_count}. Официант: {waiters.find((w) => w.login === order.waiter)?.name || order.waiter || 'не назначен'}
         {order.source === 'QR' ? '. Заказ по QR' : ''}
       </p>
       {order.items.map((i) => (
@@ -241,6 +293,7 @@ export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) =>
           <div>
             {i.quantity} × {i.name}
             {i.options.length > 0 && <div className="bo-hint">{i.options.join(', ')}</div>}
+            {i.comment && <div className="bo-hint">«{i.comment}»</div>}
             <div className="bo-row" style={{ marginTop: 4 }}>
               <Tag tone={ITEM_STATUS[i.status]?.[1]}>{ITEM_STATUS[i.status]?.[0] || i.status}</Tag>
               {!i.price_verified && <Tag tone="warning">Нет в меню, проверьте цену</Tag>}
@@ -249,13 +302,13 @@ export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) =>
           </div>
           <div style={{ textAlign: 'right' }}>
             {money(i.amount)}
-            {isOpen && i.status !== 'CANCELLED' && <div style={{ marginTop: 6 }}><Button small onClick={() => open({ type: 'item', item: i })}>Отменить</Button></div>}
+            {canControl && isOpen && i.status !== 'CANCELLED' && <div style={{ marginTop: 6 }}><Button small onClick={() => open({ type: 'item', item: i })}>Отменить</Button></div>}
           </div>
         </div>
       ))}
       <div style={{ borderTop: '1px solid var(--glass-border-subtle)', paddingTop: 10 }}>
         <div className="bo-total"><span>Позиции</span><span>{money(order.subtotal)}</span></div>
-        {order.discount_amount > 0 && <div className="bo-total"><span>Скидка {order.discount_percent}%, {order.discount_reason}</span><span>−{money(order.discount_amount)}</span></div>}
+        {order.discount_amount > 0 && <div className="bo-total"><span>Скидка {formatPercent(order.discount_percent)}, {order.discount_reason}</span><span>−{money(order.discount_amount)}</span></div>}
         {order.service_amount > 0 && <div className="bo-total"><span>Обслуживание {order.service_percent}%</span><span>{money(order.service_amount)}</span></div>}
         {order.delivery_fee > 0 && <div className="bo-total"><span>Доставка</span><span>{money(order.delivery_fee)}</span></div>}
         {order.bonus_amount > 0 && <div className="bo-total"><span>Оплачено бонусами</span><span>−{money(order.bonus_amount)}</span></div>}
@@ -267,23 +320,39 @@ export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) =>
       <div className="bo-row" style={{ margin: '14px 0' }}>
         {isOpen && active.length > 0 && <Button kind="primary" onClick={() => open(mode?.type === 'pay' ? null : { type: 'pay' })}>Оплата</Button>}
         {isOpen && <>
-          <Button onClick={() => open({ type: 'discount' })}>Скидка</Button>
+          {canControl && <Button onClick={() => open({ type: 'discount' })}>Скидка</Button>}
+          {(canControl || !order.waiter) && <Button onClick={() => open({ type: 'waiter' })}>Официант</Button>}
           {!OFF_PREMISE.includes(order.source) && <Button onClick={() => open({ type: 'table' })}>Пересадить</Button>}
           <Button onClick={() => open({ type: 'guests' })}>Гости</Button>
-          <Button kind="danger" onClick={() => open({ type: 'cancel' })}>Отменить счёт</Button>
+          {canControl && <Button kind="danger" onClick={() => open({ type: 'cancel' })}>Отменить счёт</Button>}
         </>}
         {active.length > 0 && <Button onClick={() => printBill(order, restaurantName)}>Печать счёта</Button>}
-        {order.status === 'CLOSED' && <Button kind="danger" onClick={() => open({ type: 'refund' })}>Возврат</Button>}
+        {canControl && order.status === 'CLOSED' && <>
+          <Button kind="danger" onClick={() => open({ type: 'refund_items', picked: {} })}>Вернуть блюдо</Button>
+          <Button kind="danger" onClick={() => open({ type: 'refund' })}>Вернуть всё</Button>
+        </>}
       </div>
-      {mode?.type === 'pay' && <Payment key={order.total} order={order} methods={methods} busy={busy} onPay={(data) => run(() => svc.pay(order.id, data), (r) => (r.change > 0 ? `Счёт закрыт. Сдача ${money(r.change)}` : 'Счёт закрыт'))} />}
+      {mode?.type === 'pay' && <Payment key={order.total} order={order} methods={methods} waiters={waiters} busy={busy} onPay={(data) => run(() => svc.pay(order.id, data), (r) => (r.change > 0 ? `Счёт закрыт. Сдача ${money(r.change)}` : 'Счёт закрыт'))} />}
       {form && (
         <div className="bo" style={{ gap: 10 }}>
           {mode.item && <p>Отменить: {mode.item.quantity} × {mode.item.name}</p>}
-          {form[0] && <Field label={form[0]}><Input value={value} onChange={setValue} inputMode={mode.type === 'table' ? 'text' : 'decimal'} /></Field>}
+          {mode.type === 'refund_items' && active.map((i) => (
+            <div className="bo-line" key={i.id}>
+              <span>{i.name}</span>
+              <div className="bo-row" style={{ flexWrap: 'nowrap' }}>
+                <Button small aria-label={`Меньше: ${i.name}`} disabled={!picking[i.id]} onClick={() => setMode({ ...mode, picked: { ...picking, [i.id]: picking[i.id] - 1 } })}>−</Button>
+                <span>{picking[i.id] || 0} из {i.quantity}</span>
+                <Button small aria-label={`Больше: ${i.name}`} disabled={(picking[i.id] || 0) >= i.quantity} onClick={() => setMode({ ...mode, picked: { ...picking, [i.id]: (picking[i.id] || 0) + 1 } })}>+</Button>
+              </div>
+            </div>
+          ))}
+          {mode.type === 'refund_items' && <p className="bo-hint">К возврату {money(shareOfItems(order, picking))} тем же способом, которым платили</p>}
+          {mode.type === 'waiter' && <Field label="Официант"><Select value={value} onChange={setValue} placeholder="Выберите" options={waiters.map((w) => ({ value: w.login, label: w.name }))} /></Field>}
+          {form[0] && mode.type !== 'waiter' && <Field label={form[0]}><Input value={value} onChange={setValue} inputMode={mode.type === 'table' ? 'text' : 'decimal'} /></Field>}
           {form[1] && <Field label="Причина"><Input value={text} onChange={setText} /></Field>}
           {form[2] && <label className="bo-check"><input type="checkbox" checked={flag} onChange={(e) => setFlag(e.target.checked)} />{form[2]}</label>}
           <div className="bo-row">
-            <Button kind="primary" disabled={busy || (form[0] && !value.trim()) || (form[1] && text.trim().length < 2)} onClick={submit}>Подтвердить</Button>
+            <Button kind="primary" disabled={busy || (form[0] && !value.trim()) || (form[1] && text.trim().length < 2) || (mode.type === 'refund_items' && !Object.values(picking).some(Boolean))} onClick={submit}>Подтвердить</Button>
             <Button onClick={() => setMode(null)}>Не менять</Button>
           </div>
         </div>
@@ -292,15 +361,45 @@ export const OrderCard = ({ svc, order, methods, onChanged, restaurantName }) =>
   );
 };
 
-export const PosPanel = ({ slug, dishes, restaurantName }) => {
+/** За кем закреплён стол: заказы по QR сразу достаются этому официанту. */
+const TableWaiter = ({ svc, table, waiters, me, canControl, onChanged }) => {
+  const { busy, note, run } = useAction(onChanged);
+  const assign = (login) => run(() => svc.assignTables([table.table_number], login || null));
+  const mine = table.waiter === me;
+  if (!canControl && table.waiter && !mine) return null;
+  return (
+    <Panel title="Официант стола">
+      <Note note={note} />
+      <div className="bo-row">
+        {canControl
+          ? <Select value={table.waiter} placeholder="Не закреплён" disabled={busy} aria-label="Официант стола" onChange={assign}
+              options={waiters.map((w) => ({ value: w.login, label: w.name }))} />
+          : <Button disabled={busy} onClick={() => assign(mine ? null : me)}>{mine ? 'Снять с себя' : 'Взять стол'}</Button>}
+      </div>
+    </Panel>
+  );
+};
+
+export const PosPanel = ({ slug, dishes, restaurantName, can = () => true }) => {
   const svc = useMemo(() => backofficeService(slug), [slug]);
   const [view, setView] = useState('floor');
   const [table, setTable] = useState(null);
   const [order, setOrder] = useState(null);
   const floor = useRemote(() => svc.floor(), [svc]);
-  const history = useRemote(() => (view === 'floor' ? Promise.resolve([]) : view === 'orders' ? svc.orders() : svc.cashShifts()), [svc, view]);
+  const [filter, setFilter] = useState({ search: '', from: '', to: '' });
+  const [query, setQuery] = useState(filter);
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(filter), 300);
+    return () => clearTimeout(timer);
+  }, [filter]);
+  const history = useRemote(() => (view === 'floor' ? Promise.resolve([]) : view === 'orders' ? svc.orders(query) : svc.cashShifts()), [svc, view, query]);
+  const canControl = can('cancel_orders');
+  const sendKey = useRef(null);
+  if (!sendKey.current) sendKey.current = createSendKey();
   const { busy, note, run } = useAction();
   const currency = floor.data?.currency;
+
+  const selected = floor.data?.tables.find((t) => t.table_number === table && t.capacity !== null);
 
   const openTable = async (t) => {
     setTable(t.table_number);
@@ -348,6 +447,9 @@ export const PosPanel = ({ slug, dishes, restaurantName }) => {
                   {t.order
                     ? <>{formatMoney(t.order.total, currency)}<span>{minutesSince(t.order.opened_at)} мин{t.order.ready ? `, готово блюд: ${t.order.ready}` : ''}</span></>
                     : <span>Свободен</span>}
+                  {t.wants_bill && <Tag tone="warning">Просит счёт</Tag>}
+                  {t.calls_waiter && <Tag tone="warning">Зовёт</Tag>}
+                  {t.waiter && <span>{floor.data.waiters.find((w) => w.login === t.waiter)?.name || t.waiter}</span>}
                   {t.next_booking && <span>Бронь {t.next_booking.time}, {t.next_booking.guests} чел.</span>}
                 </button>
               ))}
@@ -355,11 +457,18 @@ export const PosPanel = ({ slug, dishes, restaurantName }) => {
           </Panel>
           <div className="bo">
             {!table && <Panel title="Счёт"><p className="bo-hint">Выберите стол, чтобы открыть счёт или принять заказ.</p></Panel>}
-            {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data.payment_methods} onChanged={changed} restaurantName={restaurantName} />}
+            {selected && <TableWaiter svc={svc} table={selected} waiters={floor.data.waiters} me={floor.data.me} canControl={canControl} onChanged={floor.reload} />}
+            {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data.payment_methods} waiters={floor.data.waiters} canControl={canControl} onChanged={changed} restaurantName={restaurantName} />}
             {table && (!order || order.status === 'OPEN') && (
               <Panel title={order ? 'Дозаказ' : `Новый заказ, стол ${table}`}>
                 <DishPicker key={table} dishes={dishes} currency={currency} busy={busy}
-                  onSend={(items) => run(async () => { await changed(await svc.addItems({ table_number: table, items })); return true; }, 'Заказ отправлен на кухню')} />
+                  onSend={(items) => run(async () => {
+                    const data = { table_number: table, items };
+                    const sent = await svc.addItems({ ...data, client_key: sendKey.current.of(data) });
+                    sendKey.current.reset();
+                    await changed(sent);
+                    return true;
+                  }, 'Заказ отправлен на кухню')} />
               </Panel>
             )}
           </div>
@@ -367,15 +476,20 @@ export const PosPanel = ({ slug, dishes, restaurantName }) => {
       </>}
       {view === 'orders' && (
         <div className="bo-pos">
-          <Panel title="Последние счета">
-            <DataTable rows={history.data?.[0]?.items ? history.data : []} empty="Счетов ещё не было" onRow={setOrder} columns={[
+          <Panel title="Счета">
+            <div className="bo-row" style={{ alignItems: 'flex-end', marginBottom: 12 }}>
+              <Field label="Номер счёта, стол или официант"><Input value={filter.search} onChange={(search) => setFilter({ ...filter, search })} /></Field>
+              <Field label="С"><Input type="date" value={filter.from} onChange={(from) => setFilter({ ...filter, from, to: filter.to && filter.to < from ? from : filter.to })} /></Field>
+              <Field label="По"><Input type="date" value={filter.to} onChange={(to) => setFilter({ ...filter, to, from: filter.from && filter.from > to ? to : filter.from })} /></Field>
+            </div>
+            <DataTable rows={history.data?.[0]?.items ? history.data : []} empty="Счетов не нашлось" onRow={setOrder} columns={[
               { title: '№', render: (o) => o.id }, { title: 'Стол', render: (o) => o.table_number },
               { title: 'Открыт', render: (o) => formatDateTime(o.opened_at) }, { title: 'Официант', render: (o) => o.waiter || '—' },
               { title: 'Статус', render: (o) => <Tag tone={ORDER_STATUS[o.status]?.[1]}>{ORDER_STATUS[o.status]?.[0]}</Tag> },
               { title: 'Сумма', num: true, render: (o) => formatMoney(o.total, o.currency) }
             ]} />
           </Panel>
-          {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data?.payment_methods || []} onChanged={changed} restaurantName={restaurantName} />}
+          {order && <OrderCard key={order.id} svc={svc} order={order} methods={floor.data?.payment_methods || []} waiters={floor.data?.waiters} canControl={canControl} onChanged={changed} restaurantName={restaurantName} />}
         </div>
       )}
       {view === 'shifts' && (
