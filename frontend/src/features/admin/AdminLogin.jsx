@@ -39,7 +39,7 @@ export const AdminLogin = ({
         if (res.permissions) {
           sessionStorage.setItem('admin_session_permissions', JSON.stringify(res.permissions));
         }
-        onAuthenticated(res.token);
+        onAuthenticated(res.token, res);
       } else {
         setError('Неверный логин или пароль');
       }

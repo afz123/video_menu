@@ -1,6 +1,7 @@
 import asyncio
 import html
 import logging
+from datetime import datetime
 from typing import Optional, List, Dict, Any
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
@@ -88,7 +89,8 @@ class TelegramService:
         cart_items: Optional[List[Dict[str, Any]]] = None,
         service_charge_percent: float = 10.0,
         restaurant_currency: str = "TJS",
-        tip_amount: float = 0.0
+        tip_amount: float = 0.0,
+        request_id: Optional[int] = None
     ) -> bool:
         """
         Dispatches luxury-formatted dining alert with courses, modifiers, amounts and staff inline buttons.
@@ -157,16 +159,19 @@ class TelegramService:
             total = subtotal + svc + float(tip_amount or 0.0)
 
             lines.append(f"\n💵 Позиции: {subtotal:.1f} {curr}")
-            lines.append(f"🏷️ Обслуживание ({service_charge_percent:.0f}%): +{svc:.1f} {curr}")
+            if svc:
+                lines.append(f"🏷️ Обслуживание ({service_charge_percent:.0f}%): +{svc:.1f} {curr}")
             if tip_amount and float(tip_amount) > 0:
                 lines.append(f"❤️ Чаевые команде: +{float(tip_amount):.1f} {curr}")
             lines.append(f"💰 <b>ИТОГО К ОПЛАТЕ: {total:.1f} {curr}</b>")
 
+        # Кнопка ведёт к конкретному запросу: по одному номеру стола можно попасть в чужой
+        target = f"#{request_id}" if request_id else safe_table
         inline_keyboard = {
             "inline_keyboard": [
                 [
-                    {"text": "🏃 Принял (Спешу к столу)", "callback_data": f"take_{safe_table}"},
-                    {"text": "✅ Выполнено", "callback_data": f"done_{safe_table}"}
+                    {"text": "🏃 Принял (Спешу к столу)", "callback_data": f"take_{target}"},
+                    {"text": "✅ Выполнено", "callback_data": f"done_{target}"}
                 ]
             ]
         }
@@ -397,6 +402,8 @@ class TelegramService:
         """
         from app.models.service_request import ServiceRequest
         from app.models.reservation import TableReservation
+        from app.models.restaurant import Restaurant
+        from app.services.operations.orders import set_request_status, sync_kitchen_status
         from sqlalchemy import select
 
         cq_id = callback_query.get("id")
@@ -413,22 +420,24 @@ class TelegramService:
 
         logger.info(f"Telegram callback received: {data} by {staff_name} (msg: {message_id}, chat: {chat_id})")
 
+        async def find_request(target: str, statuses: List[str]):
+            """Запрос по номеру (#123) или, для старых сообщений, последний по столу. Только своего ресторана."""
+            query = select(ServiceRequest).join(Restaurant, Restaurant.id == ServiceRequest.restaurant_id).where(
+                Restaurant.telegram_bot_token == bot_token, ServiceRequest.status.in_(statuses))
+            query = query.where(ServiceRequest.id == int(target[1:])) if target[1:].isdigit() and target[0] == "#" \
+                else query.where(ServiceRequest.table_number == target)
+            return (await db_session.execute(query.order_by(ServiceRequest.id.desc()).limit(1))).scalar_one_or_none()
+
         if data.startswith("take_"):
-            table_number = data.replace("take_", "").strip()
-            # Update DB service request for this table
+            target = table_number = data.replace("take_", "").strip()
             try:
-                res = await db_session.execute(
-                    select(ServiceRequest)
-                    .where(
-                        ServiceRequest.table_number == table_number,
-                        ServiceRequest.status.in_(["PENDING", "COOKING", "READY"])
-                    )
-                    .order_by(ServiceRequest.id.desc())
-                    .limit(1)
-                )
-                srv = res.scalar_one_or_none()
+                srv = await find_request(target, ["PENDING", "COOKING", "READY"])
                 if srv:
-                    srv.status = "ACKNOWLEDGED"
+                    table_number = srv.table_number
+                    # Заказ остаётся на экране кухни: официант его принял, но блюда ещё не готовы
+                    if srv.request_type not in ("order", "repeat_order"):
+                        set_request_status(srv, "ACKNOWLEDGED")
+                    srv.responded_at = srv.responded_at or datetime.utcnow()
                     srv.acknowledged_by = staff_name
                     await db_session.commit()
             except Exception as e:
@@ -447,7 +456,7 @@ class TelegramService:
                 "inline_keyboard": [
                     [
                         {"text": f"🏃 Принял: {staff_name}", "callback_data": f"noop_{table_number}"},
-                        {"text": "✅ Выполнено", "callback_data": f"done_{table_number}"}
+                        {"text": "✅ Выполнено", "callback_data": f"done_{target}"}
                     ]
                 ]
             }
@@ -456,18 +465,11 @@ class TelegramService:
         elif data.startswith("done_"):
             table_number = data.replace("done_", "").strip()
             try:
-                res = await db_session.execute(
-                    select(ServiceRequest)
-                    .where(
-                        ServiceRequest.table_number == table_number,
-                        ServiceRequest.status.in_(["PENDING", "ACKNOWLEDGED", "COOKING", "READY"])
-                    )
-                    .order_by(ServiceRequest.id.desc())
-                    .limit(1)
-                )
-                srv = res.scalar_one_or_none()
+                srv = await find_request(table_number, ["PENDING", "ACKNOWLEDGED", "COOKING", "READY"])
                 if srv:
-                    srv.status = "COMPLETED"
+                    table_number = srv.table_number
+                    set_request_status(srv, "COMPLETED")
+                    await sync_kitchen_status(db_session, srv.id, "COMPLETED")
                     if not srv.acknowledged_by:
                         srv.acknowledged_by = staff_name
                     await db_session.commit()

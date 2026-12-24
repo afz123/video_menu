@@ -40,7 +40,7 @@ export const LanguageProvider = ({ supportedLocales = ['ru', 'en', 'tj'], defaul
   };
 
   return (
-    <LanguageContext.Provider value={{ currentLang, setLang: setCurrentLang, t, supportedLocales }}>
+    <LanguageContext.Provider value={{ currentLang, setLang: setCurrentLang, resetLang: () => setCurrentLang(defaultLocale), t, supportedLocales }}>
       {children}
     </LanguageContext.Provider>
   );
@@ -51,6 +51,7 @@ export const useLanguage = () => {
   return context || {
     currentLang: 'ru',
     setLang: () => {},
+    resetLang: () => {},
     t: (obj) => (typeof obj === 'string' ? obj : obj?.ru || ''),
     supportedLocales: ['ru', 'en', 'tj']
   };

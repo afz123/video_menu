@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { MobileFeed } from './features/mobile_menu/MobileFeed';
 import { KioskContainer } from './features/kiosk/KioskContainer';
 import { DashboardLayout } from './features/admin/DashboardLayout';
@@ -59,6 +59,12 @@ export default function App() {
 
     fetchData();
   }, [routeType, slug]);
+
+  const refreshMenu = useCallback(async () => {
+    try {
+      setRestaurantData(await menuService.getFullMenu(slug, false));
+    } catch (_) { /* остаётся последнее загруженное меню */ }
+  }, [slug]);
 
   if (isLoading) {
     return (
@@ -182,7 +188,7 @@ export default function App() {
               defaultLocale={restaurant.default_locale || 'ru'}
             >
               {hasKiosk ? (
-                <KioskContainer restaurantData={{ ...restaurant, categories: restaurantData?.categories }} />
+                <KioskContainer restaurantData={{ ...restaurant, categories: restaurantData?.categories }} onRefresh={refreshMenu} />
               ) : (
                 <ModuleDisabledScreen
                   moduleTitle="Smart Interactive Kiosk"

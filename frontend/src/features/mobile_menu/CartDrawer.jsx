@@ -4,6 +4,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useUI } from '../../context/UIConfigContext';
 import { useModules, MODULES } from '../../context/ModuleContext';
 import { menuService } from '../../services/menuService';
+import { OrderStatusTracker } from './OrderStatusTracker';
 import { X, Trash2, Plus, Minus, Send, CheckCircle2, QrCode, Sparkles, RefreshCw, Users, Heart } from 'lucide-react';
 import { SmartBillSplitModal } from './SmartBillSplitModal';
 
@@ -40,10 +41,11 @@ export const CartDrawer = ({
   const isTableFromQr = Boolean(table);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSentSuccess, setOrderSentSuccess] = useState(false);
+  const [sentAsRepeat, setSentAsRepeat] = useState(false);
   const [showWaiterScreen, setShowWaiterScreen] = useState(false);
 
   const [splitCount, setSplitCount] = useState(1);
-  const [tipPercent, setTipPercent] = useState(10);
+  const [tipPercent, setTipPercent] = useState(0); // чаевые добровольные: гость выбирает сам
   const [isSmartSplitOpen, setIsSmartSplitOpen] = useState(false);
   const [, forceUpdate] = useState(0);
 
@@ -90,13 +92,17 @@ export const CartDrawer = ({
       const orderComment = isRepeatOrder
         ? `🔁 ДОЗАКАЗ блюд к столу №${table.trim()}`
         : 'Заказ блюд через интерактивное мобильное меню';
+      // Разделение видит официант: иначе гостям пришлось бы объяснять его ещё раз
+      const splitComment = canFinance && cartUI.show_split_bill !== false && splitCount > 1
+        ? `. Разделить счёт на ${splitCount} чел.`
+        : '';
 
       await menuService.createServiceRequest(restaurantSlug, {
         table_number: table.trim(),
         table_token: tableSignature || undefined,
         guest_session_id: guestSessionId || undefined,
         request_type: isRepeatOrder ? 'repeat_order' : 'order',
-        guest_comment: orderComment,
+        guest_comment: orderComment + splitComment,
         tip_percent: (canFinance && cartUI.show_tip_tiers !== false) ? tipPercent : undefined,
         tip_amount: (canFinance && cartUI.show_tip_tiers !== false) ? tipAmount : undefined,
         cart_items: cartItems.map((item) => ({
@@ -116,6 +122,7 @@ export const CartDrawer = ({
         sessionStorage.setItem('guest_ordered_' + (restaurantSlug || 'menu'), 'true');
       }
 
+      setSentAsRepeat(isRepeatOrder);
       setOrderSentSuccess(true);
       onClearCart();
     } catch (err) {
@@ -338,32 +345,14 @@ export const CartDrawer = ({
               <CheckCircle2 size={36} />
             </div>
             <h3 style={{ fontSize: '20px', color: '#fff', marginBottom: '8px' }}>
-              {isRepeatOrder ? 'Дозаказ отправлен на кухню!' : 'Заказ отправлен!'}
+              {sentAsRepeat ? 'Дозаказ отправлен на кухню!' : 'Заказ отправлен!'}
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '20px' }}>
               Официант уже спешит к столу <strong style={{ color: 'var(--accent-gold)' }}>№{table}</strong> для подтверждения и передачи в цех.
             </p>
 
             {cartUI.show_live_status_tracker !== false && (
-              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(212, 175, 55, 0.25)', borderRadius: '16px', padding: '16px 14px', marginBottom: '24px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
-                  <div style={{ position: 'absolute', top: '14px', left: '24px', right: '24px', height: '2px', background: 'rgba(255,255,255,0.1)', zIndex: 1 }}>
-                    <div style={{ width: '50%', height: '100%', background: 'var(--accent-gold)' }} />
-                  </div>
-                  <div style={{ zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'var(--accent-gold)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: '800' }}>✓</div>
-                    <span style={{ fontSize: '11px', color: '#fff', fontWeight: '600' }}>Принят</span>
-                  </div>
-                  <div style={{ zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'rgba(212, 175, 55, 0.25)', border: '2px solid var(--accent-gold)', color: 'var(--accent-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px' }}>👨🍳</div>
-                    <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: '700' }}>Готовится</span>
-                  </div>
-                  <div style={{ zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'rgba(255, 255, 255, 0.08)', color: 'rgba(255,255,255,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px' }}>🍽️</div>
-                    <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>Подача</span>
-                  </div>
-                </div>
-              </div>
+              <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />
             )}
             <button
               onClick={onClose}
@@ -385,6 +374,11 @@ export const CartDrawer = ({
           <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-muted)' }}>
             <p style={{ fontSize: '16px', color: '#fff', marginBottom: '6px' }}>В заказе пока пусто</p>
             <p style={{ fontSize: '13px' }}>Листайте меню и нажимайте кнопку «В заказ» под понравившимися блюдами</p>
+            {isRepeatOrder && cartUI.show_live_status_tracker !== false && (
+              <div style={{ marginTop: '20px' }}>
+                <OrderStatusTracker restaurantSlug={restaurantSlug} guestSessionId={guestSessionId} />
+              </div>
+            )}
           </div>
         ) : (
           <>

@@ -14,7 +14,7 @@ export const InteractiveFloorPlan = ({
   selectedTableId,
   onSelectTable,
   guestsCount = 2,
-  availableTableIds = [],
+  availableTableIds = null, // null — занятость неизвестна, [] — всё занято
   selectedTime = '',
   isEditor = false,
   onUpdateTablePosition = null,
@@ -263,7 +263,7 @@ export const InteractiveFloorPlan = ({
             onClick={() => {
               const firstFit = allTables.find(
                 (t) => t.is_active && t.min_capacity <= guestsCount && t.max_capacity >= guestsCount &&
-                (availableTableIds.length === 0 || availableTableIds.includes(t.id))
+                (!availableTableIds || availableTableIds.includes(t.id))
               );
               if (firstFit) {
                 if (onSelectTable) onSelectTable(firstFit.id);
@@ -467,7 +467,7 @@ export const InteractiveFloorPlan = ({
             {/* Маркеры Столов и VIP-Кабин активного зала */}
             {zoneTables.map((tbl) => {
               const isSelected = Number(selectedTableId) === Number(tbl.id);
-              const isAvailable = availableTableIds.length === 0 || availableTableIds.includes(tbl.id);
+              const isAvailable = !availableTableIds || availableTableIds.includes(tbl.id);
               const fitsCapacity = tbl.min_capacity <= guestsCount && tbl.max_capacity >= guestsCount;
               const isCabin = tbl.shape === 'cabin' || (tbl.table_number || '').toLowerCase().includes('vip');
 
@@ -656,7 +656,7 @@ export const InteractiveFloorPlan = ({
           ) : (
             zoneTables.map((tbl) => {
               const isSelected = Number(selectedTableId) === Number(tbl.id);
-              const isAvailable = availableTableIds.length === 0 || availableTableIds.includes(tbl.id);
+              const isAvailable = !availableTableIds || availableTableIds.includes(tbl.id);
               const isCabin = tbl.shape === 'cabin' || (tbl.table_number || '').toLowerCase().includes('vip');
 
               return (

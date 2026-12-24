@@ -68,6 +68,20 @@ def iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() + "Z" if value else None
 
 
+def default_timezone() -> str:
+    return os.getenv("TZ") or "Asia/Dushanbe"
+
+
+async def restaurant_now(db: AsyncSession, restaurant_id: int) -> datetime:
+    """Местное время ресторана без tzinfo. Только чтение: справочники учёта не создаёт."""
+    name = (await db.execute(select(BackofficeSettings.timezone).where(
+        BackofficeSettings.restaurant_id == restaurant_id))).scalar_one_or_none() or default_timezone()
+    try:
+        return datetime.now(ZoneInfo(name)).replace(tzinfo=None)
+    except Exception:
+        return datetime.utcnow()
+
+
 async def lock_operations(db: AsyncSession, restaurant_id: int) -> None:
     """
     Сериализует учётные операции одного ресторана до конца транзакции: остатки, счета и смены
@@ -92,7 +106,7 @@ async def get_settings(db: AsyncSession, restaurant_id: int) -> BackofficeSettin
 
     cfg = BackofficeSettings(
         restaurant_id=restaurant_id,
-        timezone=os.getenv("TZ") or "Asia/Dushanbe",
+        timezone=default_timezone(),
         kitchen_stations=[dict(s) for s in DEFAULT_STATIONS],
     )
     cash = FinanceAccount(restaurant_id=restaurant_id, name="Касса", kind="cash")

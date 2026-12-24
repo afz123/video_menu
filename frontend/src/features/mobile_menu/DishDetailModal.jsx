@@ -1,3 +1,4 @@
+import { pairingPrice } from './orderStatus';
 import React from 'react';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { useLanguage } from '../../context/LanguageContext';
@@ -206,7 +207,7 @@ export const DishDetailModal = ({
                   </span>
                 </div>
               </div>
-              {onAddPairingToCart && (
+              {onAddPairingToCart && pairingPrice(pairings[0]) !== null && (
                 <button
                   type="button"
                   onClick={() => onAddPairingToCart(pairings[0], dish)}

@@ -98,7 +98,9 @@ async def create_restaurant(
     current_admin: Any = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    check_permission(current_admin, "manage_settings")
+    # Филиал создаёт владелец сети: управляющий привязан к своему ресторану и новым управлять не сможет
+    if getattr(current_admin, "role", None) != "superadmin":
+        raise HTTPException(status_code=403, detail="Новое заведение создаёт только владелец сети")
     existing = await db.execute(select(Restaurant).where(Restaurant.slug == data.slug))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Ресторан с таким slug уже существует")
@@ -495,7 +497,7 @@ async def create_service_request(
 
     # Anti-spam: пауза между повторными вызовами настраивается рестораном
     cooldown = waiter_call_cooldown_seconds(ui_cfg)
-    if data.request_type != "order" and cooldown > 0:
+    if data.request_type not in ("order", "repeat_order") and cooldown > 0:
         from datetime import datetime, timedelta
         cutoff = datetime.utcnow() - timedelta(seconds=cooldown)
         recent_req = await db.execute(
@@ -565,8 +567,8 @@ async def create_service_request(
     modules = restaurant.enabled_modules if restaurant.enabled_modules is not None else DEFAULT_MODULES
     has_finance = ModuleAccess.GUEST_FINANCE in modules
 
-    svc_percent = float(restaurant.service_charge_percent if restaurant.service_charge_percent is not None else 10.0)
-    svc_charge = (subtotal * (svc_percent / 100.0)) if (has_finance and subtotal > 0) else 0.0
+    svc_percent = float(order_service.service_percent(restaurant))
+    svc_charge = subtotal * (svc_percent / 100.0) if subtotal > 0 else 0.0
     
     tip_pct = float(data.tip_percent or 0.0) if has_finance else 0.0
     tip_amt = float(data.tip_amount or 0.0) if has_finance else 0.0
@@ -627,12 +629,32 @@ async def create_service_request(
                 cart_items=req.cart_items,
                 service_charge_percent=svc_percent,
                 restaurant_currency=restaurant.currency or "TJS",
-                tip_amount=tip_amt
+                tip_amount=tip_amt,
+                request_id=req.id
             )
         except Exception as e:
             logger.error(f"Failed to queue telegram notification: {e}")
 
     return req
+
+@router.get("/{slug}/guest-orders")
+async def guest_orders(slug: str, guest_session_id: str, db: AsyncSession = Depends(get_db)):
+    """Статусы заказов этого гостя за последние сутки. Доступ — по случайному ключу его сессии."""
+    from datetime import datetime, timedelta
+    restaurant = await find_restaurant_by_slug(slug, db)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Ресторан не найден")
+    require_module(restaurant, ModuleAccess.ORDERING)
+    if len(guest_session_id) < 12:
+        return []
+    rows = (await db.execute(select(ServiceRequest).where(
+        ServiceRequest.restaurant_id == restaurant.id, ServiceRequest.guest_session_id == guest_session_id,
+        ServiceRequest.request_type.in_(["order", "repeat_order"]),
+        ServiceRequest.created_at >= datetime.utcnow() - timedelta(days=1)
+    ).order_by(ServiceRequest.id.desc()).limit(10))).scalars().all()
+    return [{"id": r.id, "status": r.status, "table_number": r.table_number, "total_amount": r.total_amount,
+             "currency": r.currency, "created_at": iso(r.created_at)} for r in rows]
+
 
 @router.get("/{slug}/service-requests", response_model=List[ServiceRequestResponse])
 async def list_service_requests(
@@ -666,10 +688,11 @@ async def update_service_request_status(
         raise HTTPException(status_code=404, detail="Запрос не найден")
 
     check_restaurant_access(current_admin, req.restaurant_id)
+    check_permission(current_admin, "resolve_requests")
 
-    req.status = data.status
-    if data.acknowledged_by:
-        req.acknowledged_by = data.acknowledged_by
+    order_service.set_request_status(req, data.status)
+    if data.acknowledged_by or not req.acknowledged_by:
+        req.acknowledged_by = data.acknowledged_by or getattr(current_admin, "username", None)
     await order_service.sync_kitchen_status(db, req.id, data.status)
     await db.commit()
     await db.refresh(req)
@@ -683,23 +706,25 @@ async def close_service_shift(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Закрыть смену: переводит все активные заказы и вызовы (PENDING, COOKING, READY) в статус COMPLETED.
+    Закрыть смену: переводит все активные заказы и вызовы в статус COMPLETED.
     """
     restaurant = await find_restaurant_by_slug(slug, db)
     if not restaurant:
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "resolve_requests")
 
     query = select(ServiceRequest).where(
         ServiceRequest.restaurant_id == restaurant.id,
-        ServiceRequest.status.in_(["PENDING", "COOKING", "READY"])
+        ServiceRequest.status.in_(["PENDING", "ACKNOWLEDGED", "COOKING", "READY"])
     )
     result = await db.execute(query)
     items = result.scalars().all()
     count = len(items)
     for item in items:
-        item.status = "COMPLETED"
+        item.status = "COMPLETED"  # время реакции не ставим: оно исказило бы отчёт о скорости
+        await order_service.sync_kitchen_status(db, item.id, "COMPLETED")
     
     await db.commit()
     return {"message": f"Смена успешно закрыта. Завершено запросов: {count}", "updated_count": count}
@@ -722,6 +747,7 @@ async def clear_all_service_requests(
         raise HTTPException(status_code=404, detail="Ресторан не найден")
 
     check_restaurant_access(current_admin, restaurant.id)
+    check_permission(current_admin, "manage_settings")
 
     del_query = delete(ServiceRequest).where(ServiceRequest.restaurant_id == restaurant.id)
     if scope == "completed":
@@ -847,7 +873,7 @@ async def update_kds_order_status(
     if not new_status:
         raise HTTPException(status_code=400, detail="status обязателен")
 
-    req.status = new_status
+    order_service.set_request_status(req, new_status)
     await order_service.sync_kitchen_status(db, req.id, new_status)
     if payload.get("chef_name"):
         req.acknowledged_by = payload["chef_name"]
@@ -1018,6 +1044,7 @@ async def clone_menu_from_donor(
         raise HTTPException(status_code=404, detail="Целевой филиал не найден")
 
     check_restaurant_access(current_admin, target.id)
+    check_permission(current_admin, "edit_dish")
 
     source = await find_restaurant_by_slug(source_slug, db)
     if not source:

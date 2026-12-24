@@ -28,5 +28,7 @@ class ServiceRequest(Base):
     status = Column(String(32), default="PENDING", index=True) # PENDING, ACKNOWLEDGED, COMPLETED, CANCELLED
     acknowledged_by = Column(String(64), nullable=True) # Staff member name who took the request
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    responded_at = Column(DateTime, nullable=True)  # когда персонал впервые отреагировал
+    ready_at = Column(DateTime, nullable=True)      # когда кухня отдала заказ
 
     restaurant = relationship("Restaurant", back_populates="service_requests")

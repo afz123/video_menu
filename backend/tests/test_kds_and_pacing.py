@@ -1,7 +1,12 @@
+from datetime import date, timedelta
 import pytest
 from httpx import AsyncClient
 from unittest.mock import patch, AsyncMock
 from app.services.telegram_service import TelegramService
+
+# Бронь в прошлом сервер не принимает, поэтому даты считаются от сегодняшнего дня
+VISIT = (date.today() + timedelta(days=31)).isoformat()
+
 
 @pytest.mark.asyncio
 async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers):
@@ -108,7 +113,7 @@ async def test_kds_opt_out_and_active_orders(client: AsyncClient, admin_headers)
 @pytest.mark.asyncio
 async def test_kitchen_pacing_toggle(client: AsyncClient, admin_headers):
     slug = "asr-royale"
-    today = "2026-11-20"
+    today = VISIT
 
     # Verify slots endpoint works and reads pacing settings
     slots_res = await client.get(

@@ -36,6 +36,9 @@ def module_enabled(restaurant: Restaurant, module: str) -> bool:
 def service_percent(restaurant: Restaurant) -> Decimal:
     if not module_enabled(restaurant, ModuleAccess.GUEST_FINANCE):
         return ZERO
+    # В конструкторе интерфейса сказано: «при выключении сбор не начисляется»
+    if (restaurant.ui_config.get("cart") or {}).get("show_service_charge") is False:
+        return ZERO
     value = restaurant.service_charge_percent
     return Decimal(str(10.0 if value is None else value))
 
@@ -172,6 +175,20 @@ async def add_ticket(db: AsyncSession, restaurant: Restaurant, request: ServiceR
     recalculate(order)
     await db.flush()
     return order
+
+
+def set_request_status(request: ServiceRequest, status: str) -> None:
+    """Меняет статус вызова или тикета и запоминает время реакции и готовности для отчётов."""
+    now = datetime.utcnow()
+    request.status = status
+    if status == "PENDING":
+        request.responded_at = request.ready_at = None
+        return
+    request.responded_at = request.responded_at or now
+    if status in ("READY", "COMPLETED"):
+        request.ready_at = request.ready_at or now
+    elif status == "COOKING":
+        request.ready_at = None
 
 
 async def sync_kitchen_status(db: AsyncSession, request_id: int, status: str, line_index: Optional[int] = None) -> None:

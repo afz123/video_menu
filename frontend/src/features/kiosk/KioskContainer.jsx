@@ -5,10 +5,14 @@ import { QrBridgeModal } from './QrBridgeModal';
 import { BookingModal } from './BookingModal';
 import { useInactivityTimer } from '../../hooks/useInactivityTimer';
 import { useModules, MODULES } from '../../context/ModuleContext';
+import { useLanguage } from '../../context/LanguageContext';
 
-export const KioskContainer = ({ restaurantData }) => {
+const MENU_REFRESH_MS = 5 * 60 * 1000;
+
+export const KioskContainer = ({ restaurantData, onRefresh }) => {
   const { hasModule } = useModules();
   const canBook = hasModule(MODULES.RESERVATIONS);
+  const { resetLang } = useLanguage();
 
   const [mode, setMode] = useState('ATTRACT'); // 'ATTRACT' | 'INTERACTIVE'
   const [isQrBridgeOpen, setIsQrBridgeOpen] = useState(false);
@@ -26,10 +30,13 @@ export const KioskContainer = ({ restaurantData }) => {
       setMode('ATTRACT');
       setIsQrBridgeOpen(false);
       setIsBookingOpen(false);
+      resetLang?.(); // язык прошлого гостя следующему не нужен
+      onRefresh?.();
       // Forced mount key bump destroys DOM form memory & wipes guest PII
       setSessionResetKey((prev) => prev + 1);
     },
-    mode === 'INTERACTIVE',
+    // Форма брони открывается и с заставки: имя и телефон не должны остаться на экране
+    mode === 'INTERACTIVE' || isBookingOpen || isQrBridgeOpen,
     10 // 10 seconds warning
   );
 
@@ -46,6 +53,13 @@ export const KioskContainer = ({ restaurantData }) => {
       window.removeEventListener('test-inactivity-timeout', handleTimeout);
     };
   }, []);
+
+  // Экран работает сутками: без обновления он показывал бы старые цены и блюда на стопе
+  useEffect(() => {
+    if (!onRefresh || mode !== 'ATTRACT') return undefined;
+    const timer = setInterval(onRefresh, MENU_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [onRefresh, mode]);
 
   const handleFirstTouch = () => {
     if (mode === 'ATTRACT') {
@@ -89,13 +103,13 @@ export const KioskContainer = ({ restaurantData }) => {
       )}
 
       {/* 10-Second Idle Warning Dialog before Attract reset */}
-      {mode === 'INTERACTIVE' && isWarning && (
+      {isWarning && (
         <div
           onClick={resetTimer}
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 100,
+            zIndex: 400,
             backgroundColor: 'rgba(9, 9, 11, 0.85)',
             backdropFilter: 'blur(12px)',
             WebkitBackdropFilter: 'blur(12px)',

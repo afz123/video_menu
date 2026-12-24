@@ -76,7 +76,7 @@ export const CreateRestaurantModal = ({
         slug: slug.trim(),
         tagline: tagline.trim() || undefined,
         currency: currency,
-        service_charge_percent: parseFloat(serviceCharge) || 10.0,
+        service_charge_percent: Number.isFinite(parseFloat(serviceCharge)) ? parseFloat(serviceCharge) : 10.0,
         admin_username: adminUsername.trim() || undefined,
         admin_password: adminPassword.trim() || undefined
       };
@@ -88,7 +88,7 @@ export const CreateRestaurantModal = ({
         try {
           await menuService.cloneMenu(newRest.slug, donorSlug);
         } catch (cloneErr) {
-          console.error('Menu clone warning:', cloneErr);
+          alert('Заведение создано, но меню не скопировалось: ' + cloneErr.message);
         }
       }
 

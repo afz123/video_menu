@@ -116,6 +116,8 @@ export const menuService = {
   // Smart Table Service (Waiters, Bills, Guest Orders)
   createServiceRequest: (slug, data) => 
     api.post(`/restaurants/${slug}/service-requests`, data),
+  getGuestOrders: (slug, sessionId) =>
+    api.get(`/restaurants/${slug}/guest-orders?guest_session_id=${encodeURIComponent(sessionId)}`),
   getServiceRequests: (slug, status) => 
     api.get(`/restaurants/${slug}/service-requests${status ? `?status=${status}` : ''}`),
   updateServiceRequestStatus: (slug, reqId, status) => 
@@ -146,14 +148,16 @@ export const menuService = {
     api.get(`/reservations/zones?restaurant_slug=${encodeURIComponent(slug)}`),
   createReservation: (data) =>
     api.post('/reservations', data),
-  getAdminReservations: (slug, date = null, status = null) => {
+  getAdminReservations: (slug, date = null, status = null, dateFrom = null) => {
     let url = `/reservations/admin/list?restaurant_slug=${encodeURIComponent(slug)}`;
     if (date) url += `&date=${encodeURIComponent(date)}`;
+    if (dateFrom) url += `&date_from=${encodeURIComponent(dateFrom)}`;
     if (status && status !== 'ALL') url += `&status=${encodeURIComponent(status)}`;
     return api.get(url);
   },
-  updateReservationStatus: (reservationId, status, tableId = null, adminNotes = null) =>
-    api.patch(`/reservations/${reservationId}/status`, { status, table_id: tableId, admin_notes: adminNotes }),
+  // Передаём только то, что меняется: лишний table_id: null снял бы бронь со стола
+  updateReservation: (reservationId, changes) => api.patch(`/reservations/${reservationId}/status`, changes),
+  getAdminZones: (slug) => api.get(`/reservations/admin/zones?restaurant_slug=${encodeURIComponent(slug)}`),
 
   // Table & Zone Floor Management
   createZone: (slug, data) => api.post('/reservations/admin/zones', { restaurant_slug: slug, ...data }),

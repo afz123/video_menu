@@ -1,6 +1,11 @@
+from datetime import date, timedelta
 import pytest
 import asyncio
 from httpx import AsyncClient
+
+# Бронь в прошлом сервер не принимает, поэтому даты считаются от сегодняшнего дня
+VISIT = (date.today() + timedelta(days=33)).isoformat()
+
 
 @pytest.mark.asyncio
 async def test_table_overbooking_concurrency_race(client: AsyncClient):
@@ -12,7 +17,7 @@ async def test_table_overbooking_concurrency_race(client: AsyncClient):
     """
     booking_payload = {
         "restaurant_slug": "asr-royale",
-        "reservation_date": "2026-12-31",
+        "reservation_date": VISIT,
         "start_time": "19:30",
         "guests_count": 4,
         "table_id": 4,  # Жестко запрашиваем один и тот же 4-местный стол №4
@@ -28,7 +33,7 @@ async def test_table_overbooking_concurrency_race(client: AsyncClient):
     # Очистка тестовых броней перед запуском гонки
     s1 = await get_session()
     async with s1 as db:
-        await db.execute(delete(TableReservation).where(TableReservation.reservation_date == "2026-12-31"))
+        await db.execute(delete(TableReservation).where(TableReservation.reservation_date == VISIT))
         await db.commit()
 
     async def send_booking(idx: int):
@@ -60,5 +65,5 @@ async def test_table_overbooking_concurrency_race(client: AsyncClient):
     # Очистка тестовых данных после теста
     s2 = await get_session()
     async with s2 as db:
-        await db.execute(delete(TableReservation).where(TableReservation.reservation_date == "2026-12-31"))
+        await db.execute(delete(TableReservation).where(TableReservation.reservation_date == VISIT))
         await db.commit()

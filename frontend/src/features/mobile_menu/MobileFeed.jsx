@@ -9,6 +9,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useUI } from '../../context/UIConfigContext';
 import { useModules, MODULES } from '../../context/ModuleContext';
 import { useVideoPreload } from '../../hooks/useVideoPreload';
+import { pairingPrice } from './orderStatus';
 import { WifiOff } from 'lucide-react';
 
 export const MobileFeed = ({ restaurantData }) => {
@@ -41,7 +42,9 @@ export const MobileFeed = ({ restaurantData }) => {
     if (typeof window !== 'undefined') {
       let sid = sessionStorage.getItem(guestSessionKey);
       if (!sid) {
-        sid = 'gs_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now();
+        // Ключ открывает статусы заказов этого гостя, поэтому должен быть неугадываемым
+        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        sid = 'gs_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
         sessionStorage.setItem(guestSessionKey, sid);
       }
       return sid;
@@ -76,6 +79,16 @@ export const MobileFeed = ({ restaurantData }) => {
     }
     return '';
   });
+
+  // Подпись QR относится к одному столу: с другим номером сервер её отклонит
+  const handleSetTable = (tbl) => {
+    if (tbl !== tableNumber) {
+      setTableSignature('');
+      sessionStorage.removeItem(tableSignStorageKey);
+    }
+    setTableNumber(tbl);
+    sessionStorage.setItem(tableStorageKey, tbl);
+  };
 
   // Guest Cart State with persistence in localStorage
   const [cartItems, setCartItems] = useState(() => {
@@ -253,18 +266,8 @@ export const MobileFeed = ({ restaurantData }) => {
       try { navigator.vibrate(16); } catch (_) {}
     }
     let title = pairing.name || pairing.text || 'Винная рекомендация';
-    let price = Number(pairing.price) || 0;
-    if (!price && typeof pairing.text === 'string') {
-      const match = pairing.text.match(/\((\d+)\s*([A-Za-zА-Яа-я]+)?\)/);
-      if (match) {
-        price = parseInt(match[1], 10);
-      }
-    }
-    // Динамический расчет цены по умолчанию: 35% от стоимости родительского блюда (без хардкода 120)
-    if (!price) {
-      const parentPrice = Number(parentDish?.price) || 0;
-      price = parentPrice > 0 ? Math.round(parentPrice * 0.35) : 100;
-    }
+    const price = pairingPrice(pairing);
+    if (price === null) return; // выдуманную цену гостю показывать нельзя
     title = title.replace(/^(Идеально сочетается с:\s*|Рекомендация:\s*)/i, '');
 
     const activeCurrency = parentDish?.currency || restaurantData?.restaurant?.currency || 'TJS';
@@ -468,10 +471,7 @@ export const MobileFeed = ({ restaurantData }) => {
           callTypesEnabled={canDispatch ? (restaurantData.restaurant?.call_types_enabled || ['waiter', 'bill', 'sommelier', 'hookah', 'admin']) : []}
           availableTables={restaurantData.restaurant?.available_tables || []}
           onOpenCart={canOrder ? () => setIsCartOpen(true) : null}
-          onSetTableNumber={(tbl) => {
-            setTableNumber(tbl);
-            sessionStorage.setItem(tableStorageKey, tbl);
-          }}
+          onSetTableNumber={handleSetTable}
         />
       )}
 
@@ -498,10 +498,7 @@ export const MobileFeed = ({ restaurantData }) => {
           onUpdateQty={handleUpdateQty}
           onUpdateItemCourse={handleUpdateItemCourse}
           onClearCart={handleClearCart}
-          onSetTableNumber={(tbl) => {
-            setTableNumber(tbl);
-            sessionStorage.setItem(tableStorageKey, tbl);
-          }}
+          onSetTableNumber={handleSetTable}
         />
       )}
 

@@ -57,6 +57,16 @@ import {
 
 const BACKOFFICE_ICONS = { analytics: BarChart3, pos: Banknote, purchasing: Truck, inventory: Package, recipes: BookOpen, finance: Wallet };
 
+// Активные запросы можно завершить кнопкой, остальные — уже история
+const REQUEST_STATUS = {
+  PENDING: { label: 'Ожидает', active: true, background: 'rgba(239, 68, 68, 0.2)', color: '#f87171' },
+  ACKNOWLEDGED: { label: 'Принят', active: true, background: 'rgba(56, 189, 248, 0.2)', color: '#38bdf8' },
+  COOKING: { label: 'Готовится', active: true, background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24' },
+  READY: { label: 'Готов к подаче', active: true, background: 'rgba(212, 175, 55, 0.25)', color: 'var(--accent-gold)' },
+  COMPLETED: { label: 'Выполнен', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981' },
+  CANCELLED: { label: 'Отменён', background: 'rgba(255, 255, 255, 0.08)', color: '#94a3b8' }
+};
+
 export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(sessionStorage.getItem('admin_session_token'))
@@ -168,6 +178,8 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
     ? allDishes
     : allDishes.filter((d) => d.category_id === parseInt(selectedCategoryFilter, 10));
 
+  const matchesServiceFilter = (r) => serviceFilter === 'ALL' || r.status === serviceFilter
+    || (serviceFilter === 'ACTIVE' && r.status !== 'PENDING' && REQUEST_STATUS[r.status]?.active);
   const pendingRequestsCount = serviceRequests.filter((r) => r.status === 'PENDING').length;
 
   const handleResolveServiceRequest = async (reqId) => {
@@ -193,7 +205,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   };
 
   const handleClearAllRequests = async () => {
-    if (!window.confirm('ВНИМАНИЕ: Вы действительно хотите полностью очистить и удалить все заказы и вызовы со столов? Это действие нельзя отменить.')) {
+    if (!window.confirm('ВНИМАНИЕ: Вы действительно хотите полностью очистить и удалить все заказы и вызовы со столов? Вместе с ними из отчётов исчезнут скорость обслуживания и оценки гостей. Это действие нельзя отменить.')) {
       return;
     }
     try {
@@ -231,6 +243,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
   try {
     adminPermissions = JSON.parse(sessionStorage.getItem('admin_session_permissions')) || [];
   } catch (_) { /* повреждённая запись: остаются только права роли */ }
+  const can = (permission) => canOpen({ permission }, currentAdminRole, adminPermissions);
   const canOpenBackoffice = (tab) =>
     hasModule(tab.module) && adminTabsUI[tab.flag] !== false && canOpen(tab, currentAdminRole, adminPermissions);
 
@@ -254,7 +267,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       icon: Calendar,
       count: pendingReservationsCount,
       highlight: pendingReservationsCount > 0,
-      enabled: hasModule('reservations') && adminTabsUI.show_reservations_tab !== false
+      enabled: can('manage_reservations') && hasModule('reservations') && adminTabsUI.show_reservations_tab !== false
     },
     {
       id: 'service_requests',
@@ -262,32 +275,32 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       icon: Bell,
       count: pendingRequestsCount,
       highlight: pendingRequestsCount > 0,
-      enabled: (hasModule('service_dispatch') || hasModule('ordering')) && adminTabsUI.show_service_requests_tab !== false
+      enabled: can('resolve_requests') && (hasModule('service_dispatch') || hasModule('ordering')) && adminTabsUI.show_service_requests_tab !== false
     },
     {
       id: 'staff',
       label: 'Сотрудники & Роли (RBAC)',
       icon: Users,
-      enabled: adminTabsUI.show_staff_tab !== false
+      enabled: can('manage_staff') && adminTabsUI.show_staff_tab !== false
     },
     {
       id: 'ui_config',
       label: 'Конструктор UI',
       icon: Sliders,
-      enabled: adminTabsUI.show_ui_config_tab !== false
+      enabled: can('manage_settings') && adminTabsUI.show_ui_config_tab !== false
     },
     {
       id: 'categories',
       label: 'Управление разделами',
       icon: Layers,
       count: categories.length,
-      enabled: adminTabsUI.show_categories_tab !== false
+      enabled: can('edit_dish') && adminTabsUI.show_categories_tab !== false
     },
     {
       id: 'settings',
       label: 'Настройки заведения',
       icon: Building2,
-      enabled: adminTabsUI.show_settings_tab !== false
+      enabled: can('manage_settings') && adminTabsUI.show_settings_tab !== false
     },
     {
       id: 'licenses',
@@ -299,7 +312,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
       id: 'theme',
       label: 'Стиль & Kiosk Display',
       icon: Palette,
-      enabled: adminTabsUI.show_theme_tab !== false
+      enabled: can('manage_settings') && adminTabsUI.show_theme_tab !== false
     },
     {
       id: 'preview',
@@ -319,9 +332,11 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
     return (
       <AdminLogin
         restaurantSlug={selectedSlug}
-        onAuthenticated={() => {
+        onAuthenticated={(_token, session) => {
           setIsAuthenticated(true);
-          loadMenu();
+          // Сотрудник филиала сразу попадает в свой ресторан
+          if (session?.restaurant_slug && session.restaurant_slug !== selectedSlug) setSelectedSlug(session.restaurant_slug);
+          else loadMenu();
         }}
       />
     );
@@ -406,6 +421,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                 </div>
               )}
 
+              {currentAdminRole === 'superadmin' && (
               <button
                 onClick={() => setIsCreateRestaurantOpen(true)}
                 style={{
@@ -427,6 +443,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                 <Building2 size={13} />
                 <span>+ Филиал</span>
               </button>
+              )}
             </div>
           </div>
         </div>
@@ -465,7 +482,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
             </GoldButton>
           </a>
 
-          {adminTabsUI.show_settings_tab !== false && (
+          {can('manage_settings') && adminTabsUI.show_settings_tab !== false && (
             <GoldButton
               variant="outline"
               size="sm"
@@ -476,7 +493,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
             </GoldButton>
           )}
 
-          {adminTabsUI.show_categories_tab !== false && (
+          {can('edit_dish') && adminTabsUI.show_categories_tab !== false && (
             <GoldButton
               variant="outline"
               size="sm"
@@ -487,7 +504,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
             </GoldButton>
           )}
 
-          {adminTabsUI.show_dishes_tab !== false && (
+          {can('edit_dish') && adminTabsUI.show_dishes_tab !== false && (
             <GoldButton
               variant="primary"
               size="sm"
@@ -502,7 +519,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
             </GoldButton>
           )}
 
-          {adminTabsUI.show_ui_config_tab === false && (
+          {can('manage_settings') && adminTabsUI.show_ui_config_tab === false && (
             <button
               onClick={() => setActiveTab('ui_config')}
               style={{
@@ -651,7 +668,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
               </button>
             ))}
 
-            {adminTabsUI.show_categories_tab !== false && (
+            {can('edit_dish') && adminTabsUI.show_categories_tab !== false && (
               <button
                 onClick={() => setActiveTab('categories')}
                 title="Перейти к управлению разделами"
@@ -757,7 +774,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                           {dish.name?.ru || Object.values(dish.name)[0]}
                         </div>
                         <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                          {dish.name?.en} • {dish.weight || '300 г'}
+                          {[dish.name?.en, dish.weight].filter(Boolean).join(', ')}
                         </div>
                         {dish.badges && dish.badges.length > 0 && (
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
@@ -786,6 +803,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                       <td style={{ padding: '14px 20px' }}>
                         <button
                           onClick={() => handleToggleStopList(dish.id)}
+                          disabled={!can('toggle_stop_list')}
                           style={{
                             background: 'transparent',
                             border: 'none',
@@ -813,7 +831,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                       </td>
 
                       <td style={{ padding: '14px 20px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '8px' }}>
+                        {can('edit_dish') && <div style={{ display: 'inline-flex', gap: '8px' }}>
                           <button
                             onClick={() => {
                               setEditingDish(dish);
@@ -845,7 +863,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                           >
                             <Trash2 size={16} />
                           </button>
-                        </div>
+                        </div>}
                       </td>
                     </tr>
                   ))}
@@ -992,6 +1010,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
               {[
                 { id: 'ALL', label: 'Все вызовы' },
                 { id: 'PENDING', label: `Ожидают (${pendingRequestsCount})` },
+                { id: 'ACTIVE', label: 'В работе' },
                 { id: 'COMPLETED', label: 'Выполненные' }
               ].map((f) => (
                 <button
@@ -1058,7 +1077,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                 Закрыть смену
               </button>
 
-              <button
+              {can('manage_settings') && <button
                 onClick={handleClearAllRequests}
                 style={{
                   background: 'rgba(239, 68, 68, 0.12)',
@@ -1078,12 +1097,12 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
               >
                 <Trash2 size={14} />
                 Очистить историю
-              </button>
+              </button>}
             </div>
           </div>
 
           <GlassCard style={{ padding: 0, overflow: 'hidden' }}>
-            {serviceRequests.filter((r) => serviceFilter === 'ALL' || r.status === serviceFilter).length === 0 ? (
+            {serviceRequests.filter(matchesServiceFilter).length === 0 ? (
               <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
                 <Bell size={40} style={{ opacity: 0.3, marginBottom: '12px' }} />
                 <p style={{ fontSize: '16px', color: '#fff', marginBottom: '4px' }}>Нет активных вызовов от гостей</p>
@@ -1104,7 +1123,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                 </thead>
                 <tbody>
                   {serviceRequests
-                    .filter((r) => serviceFilter === 'ALL' || r.status === serviceFilter)
+                    .filter(matchesServiceFilter)
                     .map((req) => (
                       <tr key={req.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)', backgroundColor: req.status === 'PENDING' ? 'rgba(212,175,55,0.05)' : 'transparent' }}>
                         <td style={{ padding: '16px 20px', fontWeight: '800', fontSize: '16px', color: 'var(--accent-gold)' }}>
@@ -1195,19 +1214,19 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
                         <td style={{ padding: '16px 20px' }}>
                           <span
                             style={{
-                              backgroundColor: req.status === 'PENDING' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(16, 185, 129, 0.2)',
-                              color: req.status === 'PENDING' ? '#ef4444' : '#10b981',
+                              backgroundColor: REQUEST_STATUS[req.status]?.background || 'rgba(255, 255, 255, 0.08)',
+                              color: REQUEST_STATUS[req.status]?.color || '#fff',
                               padding: '4px 10px',
                               borderRadius: '12px',
                               fontSize: '11px',
                               fontWeight: '700'
                             }}
                           >
-                            {req.status === 'PENDING' ? 'Ожидает' : 'Выполнен'}
+                            {REQUEST_STATUS[req.status]?.label || req.status}
                           </span>
                         </td>
                         <td style={{ padding: '16px 20px', textAlign: 'right' }}>
-                          {req.status === 'PENDING' && (
+                          {REQUEST_STATUS[req.status]?.active && (
                             <button
                               onClick={() => handleResolveServiceRequest(req.id)}
                               style={{

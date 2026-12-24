@@ -1,9 +1,9 @@
+import re
 import secrets
-import html
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, text
+from sqlalchemy import select, text
 from app.models.reservation import TableReservation, DiningTable, TableZone
 from app.models.restaurant import Restaurant
 
@@ -27,6 +27,29 @@ class ReservationService:
         else:
             return 180
 
+    @staticmethod
+    def booking_hours(hours: Optional[str]) -> tuple:
+        """Первый и последний слот из часов работы «11:00 — 23:00». Последний — за полчаса до закрытия."""
+        found = re.findall(r"([01]?\d|2[0-3]):([0-5]\d)", hours or "")
+        if len(found) != 2:
+            return "11:00", "22:30"
+        opened, closed = (int(h) * 60 + int(m) for h, m in found)
+        # Слот округляется до получаса; ресторан, работающий за полночь, принимает брони до 23:30
+        opened = -(-opened // 30) * 30
+        last = 23 * 60 + 30 if closed <= opened else (closed - 30) // 30 * 30
+        return f"{opened // 60:02d}:{opened % 60:02d}", f"{last // 60:02d}:{last % 60:02d}"
+
+    @staticmethod
+    def interval(start_time: str, end_time: str) -> tuple:
+        """Время брони в минутах. Конец раньше начала означает, что бронь заканчивается после полуночи."""
+        start, end = (int(t[:2]) * 60 + int(t[3:5]) for t in (start_time, end_time))
+        return start, end if end > start else end + 24 * 60
+
+    @classmethod
+    def overlaps(cls, a: tuple, b: tuple) -> bool:
+        (a_start, a_end), (b_start, b_end) = cls.interval(*a), cls.interval(*b)
+        return a_start < b_end and b_start < a_end
+
     @classmethod
     async def get_available_slots(
         cls,
@@ -36,7 +59,9 @@ class ReservationService:
         guests_count: int,
         zone_id: Optional[int] = None,
         enable_pacing: bool = True,
-        max_pacing_tables: int = 3
+        max_pacing_tables: int = 3,
+        now: Optional[datetime] = None,
+        hours: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
         Проверяет расписание всех столов заведения на выбранную дату
@@ -70,10 +95,9 @@ class ReservationService:
 
         turnover_minutes = cls.get_turnover_duration(guests_count)
 
-        # 3. Генерируем слоты с 11:00 до 22:30 с шагом 30 мин
+        # 3. Генерируем слоты с шагом 30 мин в часы работы ресторана
         slots = []
-        current = datetime.strptime("11:00", "%H:%M")
-        end_limit = datetime.strptime("22:30", "%H:%M")
+        current, end_limit = (datetime.strptime(t, "%H:%M") for t in cls.booking_hours(hours))
 
         while current <= end_limit:
             slot_str = current.strftime("%H:%M")
@@ -85,15 +109,15 @@ class ReservationService:
 
             # Проверяем свободные подходящие столы
             free_tables = []
-            if not is_pacing_full:
+            is_past = now is not None and f"{date_str} {slot_str}" <= now.strftime("%Y-%m-%d %H:%M")
+            if not is_pacing_full and not is_past:
                 for tbl in suitable_tables:
                     # Пересечение интервалов: max(A, C) < min(B, D)
                     has_collision = False
                     for b in active_bookings:
-                        if b.table_id == tbl.id:
-                            if max(slot_str, b.start_time) < min(slot_end, b.end_time):
-                                has_collision = True
-                                break
+                        if b.table_id == tbl.id and cls.overlaps((slot_str, slot_end), (b.start_time, b.end_time)):
+                            has_collision = True
+                            break
                     if not has_collision:
                         free_tables.append(tbl)
 
@@ -140,7 +164,7 @@ class ReservationService:
 
         if preferred_table_id:
             query = query.where(DiningTable.id == preferred_table_id)
-        elif zone_id:
+        if zone_id:
             query = query.where(DiningTable.zone_id == zone_id)
 
         query = query.order_by(DiningTable.max_capacity.asc(), DiningTable.id.asc())
@@ -160,19 +184,13 @@ class ReservationService:
                     text("SELECT pg_advisory_xact_lock(hashtext(:lh))").params(lh=lock_hash)
                 )
 
-            conflict_query = select(TableReservation.id).where(
+            booked = await db.execute(select(TableReservation.start_time, TableReservation.end_time).where(
                 TableReservation.restaurant_id == restaurant_id,
                 TableReservation.table_id == tbl.id,
                 TableReservation.reservation_date == date_str,
-                TableReservation.status.in_(["PENDING", "CONFIRMED", "SEATED"]),
-                and_(
-                    TableReservation.start_time < end_time,
-                    TableReservation.end_time > start_time
-                )
-            ).limit(1)
-
-            res = await db.execute(conflict_query)
-            if res.scalar_one_or_none() is None:
+                TableReservation.status.in_(["PENDING", "CONFIRMED", "SEATED"])
+            ))
+            if not any(cls.overlaps((start_time, end_time), (b.start_time, b.end_time)) for b in booked.all()):
                 return tbl
 
         return None
