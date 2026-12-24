@@ -126,11 +126,12 @@ export const PurchasingPanel = ({ slug, currency, restaurantName, can = () => tr
             <div className="bo" style={{ gap: 12 }}>
               <p className="bo-hint">Введите количество и цену из накладной. Брак запишите отдельно: на склад и в долг он не попадёт, а поставщику уйдёт рекламация.</p>
               <Field label="Номер накладной"><Input value={receipt.number} onChange={(v) => setReceipt({ ...receipt, number: v })} /></Field>
+              <Field label="Дата, если привезли не сегодня"><Input type="date" value={receipt.date} onChange={(v) => setReceipt({ ...receipt, date: v })} /></Field>
               <LinesEditor withPrice withExpiry withDefect ingredients={raw} lines={receipt.lines} onChange={(lines) => setReceipt({ ...receipt, lines })} quantityLabel="Принято" />
               <div><Button kind="primary" disabled={busy} onClick={async () => {
                 const ok = await run(async () => svc.createDocument({
                   doc_type: 'RECEIPT', supplier_id: receipt.order.supplier_id, purchase_order_id: receipt.order.id,
-                  external_number: receipt.number || null, lines: collectLines(receipt.lines, { withPrice: true })
+                  external_number: receipt.number || null, doc_date: receipt.date || null, lines: collectLines(receipt.lines, { withPrice: true })
                 }), 'Товар принят на склад');
                 if (ok) setReceipt(null);
               }}>Провести приёмку</Button></div>

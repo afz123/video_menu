@@ -163,6 +163,10 @@ DEFAULT_UI_CONFIG = {
         "allow_self_clock": True,         # Сотрудник сам отмечает приход и уход
         "sound_new_requests": True,       # Звук нового вызова, заказа и брони в админке
         "show_launch_steps": True,        # «Что осталось настроить» в «Обзоре»
+        "show_finance_calendar": True,    # «Финансы»: календарь платежей и прогноз денег
+        "show_finance_budget": True,      # «Финансы»: план и факт месяца
+        "show_deep_analytics": True,      # «Аналитика»: зал и гости, расход сырья, опции блюд
+        "show_export_all": True,          # «Аналитика»: все отчёты одним файлом Excel
         "show_guests_tab": True,
         "show_delivery_tab": True,
     },

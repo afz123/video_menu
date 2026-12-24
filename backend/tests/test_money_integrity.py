@@ -210,18 +210,18 @@ async def test_wrong_transaction_is_corrected_by_a_counter_entry(shop):
     await shop.post(f"/finance/transactions/{row['id']}/reverse", {"reason": "Лишний ноль"})
     await shop.post(f"/finance/transactions/{row['id']}/reverse", {"reason": "Ещё раз"}, expect=409)
     await shop.post("/finance/transfers", {"from_account_id": bank, "to_account_id": cash, "amount": 100})
-    leg = (await shop.get(f"/finance/transactions?{PERIOD}"))[0]
+    leg = (await shop.get(f"/finance/transactions?{PERIOD}"))["items"][0]
     assert len((await shop.post(f"/finance/transactions/{leg['id']}/reverse", {"reason": "Не туда"}))["reversed"]) == 2
     data = await shop.get(f"/finance/overview?{PERIOD}")
     assert [a["balance"] for a in data["accounts"]] == [0, 0] and data["pnl"]["net_profit"] == 0
-    assert not any(t["can_reverse"] for t in await shop.get(f"/finance/transactions?{PERIOD}"))
+    assert not any(t["can_reverse"] for t in (await shop.get(f"/finance/transactions?{PERIOD}"))["items"])
 
 
 @pytest.mark.asyncio
 async def test_sale_transaction_is_corrected_only_by_refund(shop):
     await shop.post("/pos/shifts/open", {"opening_cash": 0})
     await shop.pay(await shop.order())
-    sale = (await shop.get(f"/finance/transactions?{PERIOD}"))[0]
+    sale = (await shop.get(f"/finance/transactions?{PERIOD}"))["items"][0]
     await shop.post(f"/finance/transactions/{sale['id']}/reverse", {"reason": "Ошибка"}, expect=409)
 
 

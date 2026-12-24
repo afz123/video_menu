@@ -43,7 +43,7 @@ export const InventoryPanel = ({ slug, currency }) => {
   };
   const mainWarehouse = String((warehouses.find((w) => w.is_default) || warehouses[0])?.id || '');
   const startDoc = (type) => {
-    const base = { doc_type: type, warehouse_id: mainWarehouse, target_warehouse_id: '', supplier_id: '', reason: '', external_number: '', lines: [newLine()] };
+    const base = { doc_type: type, warehouse_id: mainWarehouse, target_warehouse_id: '', supplier_id: '', reason: '', external_number: '', doc_date: '', lines: [newLine()] };
     // Инвентаризация начинается со всего списка: пропущенная строка не должна считаться нулём
     setDoc(type === 'INVENTORY' ? { ...base, lines: byPlace(active).map((i) => newLine({ ingredient_id: String(i.id), quantity: '' })) } : base);
   };
@@ -66,7 +66,7 @@ export const InventoryPanel = ({ slug, currency }) => {
       doc_type: doc.doc_type, warehouse_id: Number(doc.warehouse_id), post,
       target_warehouse_id: doc.target_warehouse_id ? Number(doc.target_warehouse_id) : null,
       supplier_id: withPrice && doc.supplier_id ? Number(doc.supplier_id) : null,
-      reason: doc.reason || null, external_number: doc.external_number || null,
+      reason: doc.reason || null, external_number: doc.external_number || null, doc_date: doc.doc_date || null,
       lines: collectLines(lines, { withPrice, allowZero: doc.doc_type === 'INVENTORY' })
     });
     setDoc(null);
@@ -134,6 +134,7 @@ export const InventoryPanel = ({ slug, currency }) => {
                 {doc.doc_type === 'TRANSFER' && <Field label="Куда"><Select value={doc.target_warehouse_id} placeholder="Выберите" onChange={(v) => setDoc({ ...doc, target_warehouse_id: v })} options={warehouses.map((w) => ({ value: w.id, label: w.name }))} /></Field>}
                 {withPrice && <Field label="Поставщик"><Select value={doc.supplier_id} placeholder="Выберите" onChange={(v) => setDoc({ ...doc, supplier_id: v })} options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /></Field>}
                 {withPrice && <Field label="Номер накладной"><Input value={doc.external_number} onChange={(v) => setDoc({ ...doc, external_number: v })} /></Field>}
+                {(withPrice || doc.doc_type === 'WRITEOFF') && <Field label="Дата, если не сегодня"><Input type="date" value={doc.doc_date} onChange={(v) => setDoc({ ...doc, doc_date: v })} /></Field>}
                 <Field label={doc.doc_type === 'WRITEOFF' ? 'Причина списания' : 'Комментарий'}><Input value={doc.reason} onChange={(v) => setDoc({ ...doc, reason: v })} /></Field>
               </div>
               {doc.doc_type === 'INVENTORY' && <div className="bo-row bo-between">

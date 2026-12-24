@@ -16,7 +16,9 @@ from app.models.operations import (
 )
 from app.services.operations import stock as svc
 from app.services.operations.analytics import price_changes, purchase_plan, recipe_overview, supplier_balances
-from app.services.operations.common import ZERO, iso, lock_operations, money, owned, period_bounds, qty
+from app.services.operations.common import (
+    ZERO, business_date, iso, lock_operations, money, owned, period_bounds, qty,
+)
 
 router = APIRouter(tags=["Back-office: склад и закупки"])
 stock_access = access(ModuleAccess.INVENTORY, "manage_inventory")
@@ -56,6 +58,10 @@ class IngredientIn(BaseModel):
     is_active: bool = True
 
 
+BACKDATED = ("RECEIPT", "SUPPLIER_RETURN", "WRITEOFF")
+MAX_BACKDATE_DAYS = 60
+
+
 class WarehouseIn(BaseModel):
     name: str = Field(min_length=1, max_length=96)
     is_default: bool = False
@@ -91,6 +97,7 @@ class DocumentIn(BaseModel):
     purchase_order_id: Optional[int] = None
     external_number: Optional[str] = Field(None, max_length=64)
     reason: Optional[str] = Field(None, max_length=160)
+    doc_date: Optional[date] = None      # привезли или списали раньше, а проводят сейчас
     lines: List[DocumentLineIn] = Field(min_length=1)
     post: bool = True
 
@@ -299,6 +306,7 @@ def document_json(d: StockDocument) -> dict:
             "supplier": d.supplier.name if d.supplier else None, "purchase_order_id": d.purchase_order_id,
             "external_number": d.external_number, "reason": d.reason, "total": d.total, "created_by": d.created_by,
             "created_at": iso(d.created_at), "posted_at": iso(d.posted_at),
+            "doc_date": d.doc_date.isoformat() if d.doc_date else None,
             "lines": [{"ingredient_id": l.ingredient_id, "name": l.ingredient.name, "unit": l.ingredient.unit,
                        "quantity": l.quantity, "price": l.price, "book_quantity": l.book_quantity,
                        "expires_at": l.expires_at.isoformat() if l.expires_at else None} for l in d.lines]}
@@ -339,6 +347,12 @@ async def create_document(data: DocumentIn, ctx: Context = Depends(stock_access)
         raise HTTPException(status_code=400, detail="Брак отмечают только в приходной накладной")
     if any(not (l.defect_reason or "").strip() for l in defects):
         raise HTTPException(status_code=400, detail="Опишите, что не так с бракованным товаром")
+    if data.doc_date is not None:
+        today = business_date(ctx.settings, datetime.utcnow())
+        if data.doc_type not in BACKDATED:
+            raise HTTPException(status_code=400, detail="Задним числом проводят только накладные, возвраты и списания")
+        if not 0 <= (today - data.doc_date).days <= MAX_BACKDATE_DAYS:
+            raise HTTPException(status_code=400, detail=f"Дата документа — от сегодня до {MAX_BACKDATE_DAYS} дней назад")
     ids = [l.ingredient_id for l in data.lines]
     if data.doc_type == "INVENTORY" and len(set(ids)) != len(ids):
         raise HTTPException(status_code=400, detail="Товар указан в инвентаризации дважды")
@@ -348,7 +362,7 @@ async def create_document(data: DocumentIn, ctx: Context = Depends(stock_access)
         restaurant_id=ctx.rid, doc_type=data.doc_type, status="DRAFT", warehouse_id=warehouse.id,
         target_warehouse_id=data.target_warehouse_id if data.doc_type == "TRANSFER" else None,
         supplier_id=data.supplier_id, purchase_order_id=data.purchase_order_id, external_number=data.external_number,
-        reason=data.reason, created_by=ctx.user, total=money(sum((l.quantity * l.price for l in data.lines), ZERO)))
+        reason=data.reason, doc_date=data.doc_date, created_by=ctx.user, total=money(sum((l.quantity * l.price for l in data.lines), ZERO)))
     ctx.db.add(doc)
     await ctx.db.flush()
     ctx.db.add_all([StockDocumentLine(document_id=doc.id, ingredient_id=l.ingredient_id, quantity=qty(l.quantity),

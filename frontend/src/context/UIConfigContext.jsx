@@ -26,7 +26,11 @@ export const DEFAULT_UI_CONFIG = {
     show_my_work_tab: true,
     allow_self_clock: true,
     sound_new_requests: true,
-    show_launch_steps: true
+    show_launch_steps: true,
+    show_finance_calendar: true,
+    show_finance_budget: true,
+    show_deep_analytics: true,
+    show_export_all: true
   },
   header: {
     show_brand_name: true,

@@ -141,7 +141,11 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_my_work_tab', label: 'Моя смена', desc: 'Сотрудник видит свой график, начисления и чаевые' },
         { key: 'allow_self_clock', label: 'Отметка прихода самим сотрудником', desc: 'Кнопки «Пришёл» и «Ушёл» на странице «Моя смена»' },
         { key: 'sound_new_requests', label: 'Звук новых вызовов и броней', desc: 'Звонок в админке, когда гость зовёт, заказывает или бронирует' },
-        { key: 'show_launch_steps', label: 'Что осталось настроить', desc: 'Список шагов запуска в «Обзоре»' }
+        { key: 'show_launch_steps', label: 'Что осталось настроить', desc: 'Список шагов запуска в «Обзоре»' },
+        { key: 'show_finance_calendar', label: 'Календарь платежей', desc: 'Будущие платежи и прогноз денег в «Финансах»' },
+        { key: 'show_finance_budget', label: 'План и факт', desc: 'План на месяц и его выполнение в «Финансах»' },
+        { key: 'show_deep_analytics', label: 'Зал, гости и расход сырья', desc: 'Подробные отчёты в «Аналитике»' },
+        { key: 'show_export_all', label: 'Все отчёты одним файлом', desc: 'Кнопка выгрузки в Excel в «Аналитике»' }
       ]
     },
     {

@@ -359,6 +359,10 @@ NEW_COLUMNS = [
     ("finance_transactions", "reverses_id", "INTEGER"),
     ("admin_users", "sessions_from", "TIMESTAMP"),
     ("service_requests", "hidden_at", "TIMESTAMP"),
+    ("backoffice_settings", "target_labour_percent", "NUMERIC(5, 2) DEFAULT 30 NOT NULL"),
+    ("stock_documents", "doc_date", "DATE"),
+    ("payment_methods", "fee_percent", "NUMERIC(5, 2) DEFAULT 0 NOT NULL"),
+    ("finance_categories", "is_variable", "BOOLEAN DEFAULT FALSE NOT NULL"),
 ]
 NEW_INDEXES = [
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_service_request_client_key ON service_requests (restaurant_id, client_key);",

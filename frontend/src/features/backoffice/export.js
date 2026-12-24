@@ -10,11 +10,14 @@ const cell = (value) => {
 
 export const toCsv = (header, rows) => [header, ...rows].map((row) => row.map(cell).join(';')).join('\r\n');
 
-export const downloadCsv = (name, header, rows) => {
-  const url = URL.createObjectURL(new Blob(['\ufeff', toCsv(header, rows)], { type: 'text/csv;charset=utf-8' }));
+export const saveBlob = (blob, name) => {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.csv`;
+  link.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+
+export const downloadCsv = (name, header, rows) =>
+  saveBlob(new Blob(['\ufeff', toCsv(header, rows)], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);

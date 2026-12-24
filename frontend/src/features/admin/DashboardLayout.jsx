@@ -500,7 +500,7 @@ export const DashboardLayout = ({ defaultSlug = 'asr-royale' } = {}) => {
         .map(({ id, Component }) => (
           <Suspense key={`${id}-${selectedSlug}`} fallback={<p style={{ color: 'var(--text-muted)' }}>Загрузка…</p>}>
             <Component slug={selectedSlug} dishes={allDishes} currency={restaurant?.currency} restaurantName={restaurant?.name}
-              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin} can={can} showLaunch={adminTabsUI.show_launch_steps !== false}
+              onOpenTab={setActiveTab} availableTabs={AVAILABLE_TABS.map((t) => t.id)} isOwner={isSuperAdmin} can={can} ui={adminTabsUI} showLaunch={adminTabsUI.show_launch_steps !== false}
               showReports={can('manage_settings') && adminTabsUI.show_telegram_reports !== false} />
           </Suspense>
         ))}

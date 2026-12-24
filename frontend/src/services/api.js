@@ -7,7 +7,7 @@ const describeFields = (detail) => {
   return fields.length ? `Проверьте значения: ${[...new Set(fields)].join(', ')}` : 'Проверьте введённые данные';
 };
 
-async function request(endpoint, options = {}) {
+async function send(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
   const headers = { ...options.headers };
 
@@ -44,11 +44,17 @@ async function request(endpoint, options = {}) {
     throw error;
   }
 
+  return response;
+}
+
+async function request(endpoint, options) {
+  const response = await send(endpoint, options);
   return response.status === 204 ? null : response.json();
 }
 
 export const api = {
   get: (endpoint) => request(endpoint, { method: 'GET' }),
+  file: async (endpoint) => (await send(endpoint, { method: 'GET' })).blob(),
   post: (endpoint, body) => request(endpoint, {
     method: 'POST',
     body: body instanceof FormData ? body : JSON.stringify(body)

@@ -14,7 +14,7 @@ from app.core.licensing import ModuleAccess, module_enabled
 from app.models.category import Category
 from app.models.dish import Dish
 from app.models.operations import (
-    CashShift, DishProduction, FinanceAccount, FinanceTransaction, OrderPayment, PaymentMethod,
+    CashShift, DishProduction, FinanceAccount, FinanceCategory, FinanceTransaction, OrderPayment, PaymentMethod,
     SalesOrder, SalesOrderItem, StaffMember, StockMovement,
 )
 from app.models.reservation import DiningTable
@@ -25,7 +25,7 @@ from app.services.operations.common import (
 )
 from app.services.operations import guests
 from app.services.operations.stock import (
-    Ledger, RecipeBook, check_stock, current_costs, default_warehouse, recipe_cost, refresh_stop_list,
+    Ledger, RecipeBook, SaleWarehouses, check_stock, current_costs, recipe_cost, refresh_stop_list,
 )
 
 MAX_LINE_QUANTITY = 999
@@ -358,10 +358,10 @@ async def cancel_item(db: AsyncSession, order: SalesOrder, item: SalesOrderItem,
     recalculate(order)
     if write_off:
         book = await RecipeBook.load(db, order.restaurant_id)
-        warehouse = await default_warehouse(db, order.restaurant_id)
+        place = (await SaleWarehouses.load(db, order.restaurant_id)).of(item.station)
         ledger = Ledger(db, order.restaurant_id)
         for ingredient_id, amount in book.dish_consumption(item.dish_id, item.quantity, item.options or []).items():
-            await ledger.move(warehouse.id, ingredient_id, -amount, "WASTE", order_id=order.id)
+            await ledger.move(place, ingredient_id, -amount, "WASTE", order_id=order.id)
 
     request = await db.get(ServiceRequest, item.service_request_id) if item.service_request_id else None
     if request and request.cart_items and item.line_index is not None and item.line_index < len(request.cart_items):
@@ -398,6 +398,11 @@ async def _add_transaction(db: AsyncSession, order: SalesOrder, method: PaymentM
                 f"Счёт №{order.id}, {'' if order.source in OFF_PREMISE else 'стол '}{order.table_number}", note)))[:256],
             order_id=order.id,
             shift_id=shift.id, created_by=user))
+
+
+def bank_fee(method: PaymentMethod, amount: Decimal) -> Decimal:
+    """Комиссия банка за оплату. С наличных её не бывает."""
+    return ZERO if method.is_cash else money(amount * (method.fee_percent or ZERO) / 100)
 
 
 async def pay_order(db: AsyncSession, order: SalesOrder, payments: list[dict], user: str,
@@ -449,21 +454,22 @@ async def pay_order(db: AsyncSession, order: SalesOrder, payments: list[dict], u
         tips_left -= tip_part
         await _add_transaction(db, order, method, shift, "revenue", amount - tip_part, user)
         await _add_transaction(db, order, method, shift, "tips", tip_part, user)
+        await _add_transaction(db, order, method, shift, "bank_fee", -bank_fee(method, amount), user)
 
     # Списание сырья и фактическая себестоимость
     book = await RecipeBook.load(db, order.restaurant_id)
     costs = await current_costs(db, order.restaurant_id)
-    need: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    places = await SaleWarehouses.load(db, order.restaurant_id)
+    need: dict[tuple[int, int], Decimal] = defaultdict(lambda: ZERO)
     for item in active:
         consumption = book.dish_consumption(item.dish_id, item.quantity, item.options or [])
         item.unit_cost = qty(recipe_cost(consumption, costs) / item.quantity) if consumption else None
         for ingredient_id, amount in consumption.items():
-            need[ingredient_id] += amount
-    warehouse = await default_warehouse(db, order.restaurant_id)
+            need[places.of(item.station), ingredient_id] += amount
     ledger = Ledger(db, order.restaurant_id)
     cost_total = ZERO
-    for ingredient_id in sorted(need):
-        cost_total -= await ledger.move(warehouse.id, ingredient_id, -need[ingredient_id], "SALE",
+    for place, ingredient_id in sorted(need):
+        cost_total -= await ledger.move(place, ingredient_id, -need[place, ingredient_id], "SALE",
                                         costs.get(ingredient_id, ZERO), order_id=order.id)
 
     order.cost_total = money(cost_total)
@@ -537,11 +543,12 @@ async def refund_items(db: AsyncSession, order: SalesOrder, quantities: dict[int
     before_total, before_bonus = order.total, order.bonus_amount
     before_paid = order.total - order.tip_amount - order.delivery_fee
     book, need = await RecipeBook.load(db, order.restaurant_id), defaultdict(lambda: ZERO)
+    places = await SaleWarehouses.load(db, order.restaurant_id)
     note = f"Возврат: {reason}"[:160]
     for item_id, count in quantities.items():
         item = active[item_id]
         for ingredient_id, amount in book.dish_consumption(item.dish_id, count, item.options or []).items():
-            need[ingredient_id] += amount
+            need[places.of(item.station), ingredient_id] += amount
         if count == item.quantity:
             item.status, item.cancel_reason, item.cancelled_by = "CANCELLED", note, user
             continue
@@ -559,9 +566,10 @@ async def refund_items(db: AsyncSession, order: SalesOrder, quantities: dict[int
             StockMovement.order_id == order.id, StockMovement.kind == "SALE").order_by(StockMovement.id))).scalars().all():
         sold[move.ingredient_id].append(move)
     ledger = Ledger(db, order.restaurant_id)
-    for ingredient_id in sorted(need):
-        moves = sold.get(ingredient_id)
-        amount = min(need[ingredient_id], -sum((m.quantity for m in moves), ZERO)) if moves else ZERO
+    for place, ingredient_id in sorted(need):
+        # Склад цеха могли сменить после продажи: тогда возвращаем туда, откуда списали
+        moves = [m for m in sold[ingredient_id] if m.warehouse_id == place] or sold[ingredient_id]
+        amount = min(need[place, ingredient_id], -sum((m.quantity for m in moves), ZERO))
         if amount <= 0:
             continue
         first = moves[0]
@@ -584,6 +592,12 @@ async def refund_items(db: AsyncSession, order: SalesOrder, quantities: dict[int
         method = await db.get(PaymentMethod, source)
         order.payments.append(OrderPayment(shift_id=shift.id, method_id=method.id, method_name=method.name, amount=-part))
         await _add_transaction(db, order, method, shift, "revenue", -part, user, note)
+        # Комиссию возвращаем долей от удержанной: ставку с тех пор могли изменить
+        held = -money((await db.execute(select(func.sum(FinanceTransaction.amount)).join(
+            FinanceCategory, FinanceCategory.id == FinanceTransaction.category_id).where(
+            FinanceTransaction.order_id == order.id, FinanceTransaction.account_id == method.account_id,
+            FinanceCategory.kind == "bank_fee"))).scalar() or 0)
+        await _add_transaction(db, order, method, shift, "bank_fee", money(held * part / paid[source]), user, note)
     if rest > 0:
         raise HTTPException(status_code=409, detail="Этим способом заплатили меньше, чем нужно вернуть")
     await guests.revert_part(db, order, user, before_bonus - order.bonus_amount, before_paid,

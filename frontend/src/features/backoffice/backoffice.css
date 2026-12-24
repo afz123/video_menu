@@ -6,7 +6,8 @@
 .bo-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bo-between { justify-content: space-between; }
 .bo-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; }
-.bo-stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.bo-stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+@media (max-width: 640px) { .bo-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
 .bo-stat { background: var(--bg-surface); border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-md); padding: 14px 16px; }
 .bo-stat span { color: var(--text-muted); font-size: 13px; }
 .bo-stat strong { display: block; font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: proportional-nums; overflow-wrap: anywhere; }
@@ -73,6 +74,7 @@
 .bo-bar:hover i, .bo-bar:focus-visible i { background: var(--accent-gold-light); }
 .bo-tip { position: absolute; top: 0; z-index: 2; pointer-events: none; transform: translateX(-50%); background: #1c1c23; border: 1px solid rgba(255, 255, 255, .16); border-radius: 6px; padding: 6px 10px; font-size: 13px; white-space: nowrap; color: var(--text-main); }
 .bo-axis { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.bo-ticks span { flex: 1 1 0; text-align: center; }
 .bo-hbar { display: grid; grid-template-columns: minmax(90px, 34%) 1fr auto; gap: 10px; align-items: center; font-size: 14px; padding: 6px 0; }
 .bo-hbar i { display: block; height: 14px; min-width: 2px; background: var(--accent-gold); border-radius: 0 4px 4px 0; }
 
@@ -102,3 +104,22 @@
 /* Сообщение Telegram */
 .bo-message { font: inherit; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 560px; margin: 0; padding: 14px 16px; border-radius: var(--radius-md); background: rgba(0, 0, 0, .3); border: 1px solid var(--glass-border-subtle); color: var(--text-main); }
 a.bo-btn { text-decoration: none; }
+
+/* Прогноз денег: главная линия цветная, вторая спокойная */
+.bo-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-main); margin-bottom: 8px; }
+.bo-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.bo-legend i { width: 16px; height: 0; border-top: 2px solid var(--accent-gold); }
+.bo-legend .quiet { color: var(--text-muted); }
+.bo-legend .quiet i { border-top: 2px dashed var(--text-muted); }
+.bo-lines { position: relative; height: 200px; }
+.bo-lines svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.bo-lines polyline { fill: none; stroke: var(--accent-gold); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.bo-lines polyline.quiet { stroke: var(--text-muted); stroke-dasharray: 4 4; }
+.bo-lines line { stroke: rgba(255, 255, 255, .28); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.bo-lines line.cursor { stroke: rgba(255, 255, 255, .5); }
+
+/* План и факт: риска — сколько дней месяца прошло */
+.bo-meter { position: relative; display: block; min-width: 120px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.bo-meter i { display: block; height: 100%; background: var(--accent-gold); border-radius: 4px; }
+.bo-meter i.critical { background: #f87171; }
+.bo-meter b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text-main); }
