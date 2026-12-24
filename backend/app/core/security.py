@@ -10,11 +10,12 @@ from typing import Optional, Dict, Any
 import jwt
 from fastapi import Depends, HTTPException, Security, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import DEV_ENVIRONMENTS, settings
 from app.core.database import get_db
-from app.models.admin_user import AdminUser
+from app.models.admin_user import AdminUser, RevokedToken
 
 logger = logging.getLogger("video_menu.security")
 
@@ -169,10 +170,6 @@ def check_permission(admin: Any, required_perm: str):
     )
 
 
-# Revocation blacklist for JWT tokens (in-memory, no disk files)
-REVOKED_TOKENS: set = set()
-
-
 def create_admin_token(
     role: str = "superadmin",
     permissions: Optional[list] = None,
@@ -202,7 +199,7 @@ def create_admin_token(
 
 def decode_admin_token(token: str) -> Optional[Dict[str, Any]]:
     """Decodes and validates a signed JWT admin token."""
-    if not token or token in REVOKED_TOKENS:
+    if not token:
         return None
     if _is_dev_environment() and token == MASTER_DEMO_TOKEN:
         return {
@@ -222,10 +219,22 @@ def decode_admin_token(token: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def revoke_admin_token(token: str):
-    """Revokes a JWT token by adding it to the blacklist."""
-    if token:
-        REVOKED_TOKENS.add(token)
+async def is_revoked(db: AsyncSession, token: str) -> bool:
+    """Вышел ли сотрудник из этого входа. Список в базе, поэтому выход переживает перезапуск сервера."""
+    jti = (decode_admin_token(token) or {}).get("jti")
+    return bool(jti) and await db.get(RevokedToken, jti) is not None
+
+
+async def revoke_admin_token(db: AsyncSession, token: str) -> None:
+    payload = decode_admin_token(token) or {}
+    if not payload.get("jti") or await is_revoked(db, token):
+        return
+    await db.execute(delete(RevokedToken).where(RevokedToken.expires_at < datetime.utcnow()))
+    db.add(RevokedToken(jti=payload["jti"], expires_at=datetime.fromtimestamp(payload["exp"], timezone.utc).replace(tzinfo=None)))
+    try:
+        await db.commit()
+    except IntegrityError:      # кнопку «Выйти» нажали дважды
+        await db.rollback()
 
 
 def is_valid_token(token: str) -> bool:
@@ -277,7 +286,7 @@ async def get_current_admin(
     elif request.headers.get("x-admin-token"):
         token = request.headers.get("x-admin-token")
     
-    if not token or not is_valid_token(token):
+    if not token or not is_valid_token(token) or await is_revoked(db, token):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Требуется авторизация администратора (Bearer Token отсутствует или недействителен)",

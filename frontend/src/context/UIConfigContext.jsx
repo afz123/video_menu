@@ -30,7 +30,8 @@ export const DEFAULT_UI_CONFIG = {
     show_finance_calendar: true,
     show_finance_budget: true,
     show_deep_analytics: true,
-    show_export_all: true
+    show_export_all: true,
+    show_report_builder: true
   },
   header: {
     show_brand_name: true,
@@ -93,7 +94,8 @@ export const DEFAULT_UI_CONFIG = {
     show_smart_item_split: true,
     show_tip_tiers: true,
     show_delivery_btn: true,
-    show_table_bill: true
+    show_table_bill: true,
+    show_table_cart: true
   },
   kiosk: {
     show_mini_qr: true,
@@ -118,7 +120,8 @@ export const DEFAULT_UI_CONFIG = {
     show_recipe_btn: true,
     show_stop_btn: true,
     show_board_btn: true,
-    show_summary: true
+    show_summary: true,
+    show_table_pace: true
   }
 };
 

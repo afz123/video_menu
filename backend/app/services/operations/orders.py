@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -15,7 +15,7 @@ from app.models.category import Category
 from app.models.dish import Dish
 from app.models.operations import (
     CashShift, DishProduction, FinanceAccount, FinanceCategory, FinanceTransaction, OrderPayment, PaymentMethod,
-    SalesOrder, SalesOrderItem, StaffMember, StockMovement,
+    SalesOrder, SalesOrderItem, StaffMember, StockMovement, TableCart,
 )
 from app.models.reservation import DiningTable
 from app.models.restaurant import Restaurant
@@ -482,6 +482,9 @@ async def pay_order(db: AsyncSession, order: SalesOrder, payments: list[dict], u
         set_request_status(call, "COMPLETED")
         call.acknowledged_by = call.acknowledged_by or user
     await guests.settle(db, order, user)
+    # Гости уходят: то, что они набрали и не заказали, не должно достаться следующим за этим столом
+    await db.execute(update(TableCart).where(
+        TableCart.restaurant_id == order.restaurant_id, TableCart.table_number == order.table_number).values(items=[], view=[]))
     await db.flush()
     await refresh_stop_list(db, order.restaurant_id)
     return {"change": change}

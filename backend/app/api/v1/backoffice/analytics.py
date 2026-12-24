@@ -11,10 +11,10 @@ from sqlalchemy import select
 from app.api.v1.backoffice.deps import Context, access
 from app.core.licensing import ModuleAccess
 from app.core.security import AdminSession, check_permission, get_current_admin
-from app.models.operations import Warehouse
-from app.services.operations import audit
+from app.models.operations import SavedReport, Warehouse
+from app.services.operations import audit, report_builder
 from app.services.operations.analytics import dashboard
-from app.services.operations.common import lock_operations
+from app.services.operations.common import lock_operations, owned
 from app.services.operations.export import build
 from app.services.operations.insight import deep_report
 from app.services.operations.stock import refresh_stop_list
@@ -23,6 +23,7 @@ router = APIRouter(prefix="/analytics", tags=["Back-office: аналитика"]
 view = access(ModuleAccess.ANALYTICS, "view_analytics")
 manage = access(ModuleAccess.ANALYTICS, "manage_settings")  # у управляющего есть всегда
 MAX_PERIOD_DAYS = 370
+MAX_SAVED_REPORTS = 50
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -81,6 +82,68 @@ async def export_all(date_from: date, date_to: date, ctx: Context = Depends(view
     audit.record(ctx.db, ctx.rid, ctx.user, "export", f"Скачал отчёты за {date_from:%d.%m.%Y} — {date_to:%d.%m.%Y}")
     await ctx.db.commit()
     return Response(content, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="report-{date_from}-{date_to}.xlsx"'})
+
+
+class ReportQuery(BaseModel):
+    dimensions: List[str] = Field(min_length=1, max_length=2)
+    metrics: List[str] = Field(min_length=1, max_length=len(report_builder.METRICS))
+
+
+class ReportRun(ReportQuery):
+    date_from: date
+    date_to: date
+
+
+class ReportSave(ReportQuery):
+    name: str = Field(min_length=1, max_length=80)
+
+
+def check_report(data: ReportQuery) -> None:
+    reason = report_builder.problem(data.dimensions, data.metrics)
+    if reason:
+        raise HTTPException(status_code=400, detail=reason)
+
+
+@router.get("/reports")
+async def list_reports(ctx: Context = Depends(view)):
+    """Из чего собирают отчёт и что уже сохранено."""
+    rows = (await ctx.db.execute(select(SavedReport).where(SavedReport.restaurant_id == ctx.rid).order_by(SavedReport.name))).scalars().all()
+    return {**report_builder.fields(), "saved": [
+        {"id": r.id, "name": r.name, "dimensions": r.dimensions, "metrics": r.metrics} for r in rows]}
+
+
+@router.post("/reports/run")
+async def run_report(data: ReportRun, ctx: Context = Depends(view)):
+    check_period(data.date_from, data.date_to)
+    check_report(data)
+    return await report_builder.build(ctx.db, ctx.restaurant, ctx.settings, data.date_from, data.date_to, data.dimensions, data.metrics)
+
+
+@router.post("/reports")
+async def save_report(data: ReportSave, ctx: Context = Depends(view)):
+    """Отчёт с тем же названием заменяется."""
+    check_report(data)
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Назовите отчёт")
+    await lock_operations(ctx.db, ctx.rid)
+    rows = {r.name: r for r in (await ctx.db.execute(select(SavedReport).where(SavedReport.restaurant_id == ctx.rid))).scalars().all()}
+    row = rows.get(name)
+    if row is None:
+        if len(rows) >= MAX_SAVED_REPORTS:
+            raise HTTPException(status_code=409, detail=f"Сохранено {MAX_SAVED_REPORTS} отчётов. Удалите ненужный")
+        row = SavedReport(restaurant_id=ctx.rid, name=name)
+        ctx.db.add(row)
+    row.dimensions, row.metrics, row.created_by = data.dimensions, data.metrics, ctx.user
+    await ctx.db.commit()
+    return {"id": row.id, "name": row.name}
+
+
+@router.delete("/reports/{report_id}")
+async def delete_report(report_id: int, ctx: Context = Depends(view)):
+    await ctx.db.delete(await owned(ctx.db, SavedReport, report_id, ctx.rid, "Отчёт"))
+    await ctx.db.commit()
+    return {"status": "deleted"}
 
 
 @router.get("/settings")

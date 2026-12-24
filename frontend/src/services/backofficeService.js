@@ -111,6 +111,10 @@ export const backofficeService = (slug) => {
     dashboard: (from, to) => api.get(`${base}/analytics/dashboard?${period(from, to)}`),
     deepReport: (from, to) => api.get(`${base}/analytics/deep?${period(from, to)}`),
     exportAll: (from, to) => api.file(`${base}/analytics/export?${period(from, to)}`),
+    reports: () => api.get(`${base}/analytics/reports`),
+    runReport: (data) => api.post(`${base}/analytics/reports/run`, data),
+    saveReport: (data) => api.post(`${base}/analytics/reports`, data),
+    deleteReport: (id) => api.delete(`${base}/analytics/reports/${id}`),
     settings: () => api.get(`${base}/analytics/settings`),
     saveSettings: (data) => api.put(`${base}/analytics/settings`, data)
   };

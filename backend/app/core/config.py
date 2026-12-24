@@ -128,6 +128,7 @@ DEFAULT_UI_CONFIG = {
         "show_tip_tiers": True,           # Выбор чаевых (10%, 15%, 20%)
         "show_delivery_btn": True,        # Доставка и самовывоз из корзины
         "show_table_bill": True,          # Общий счёт стола на телефоне гостя (модуль кассы)
+        "show_table_cart": True,          # Что выбирают за столом и общий заказ с одного телефона
     },
     # 5. Уличный экран / Kiosk Mode
     "kiosk": {
@@ -167,6 +168,7 @@ DEFAULT_UI_CONFIG = {
         "show_finance_budget": True,      # «Финансы»: план и факт месяца
         "show_deep_analytics": True,      # «Аналитика»: зал и гости, расход сырья, опции блюд
         "show_export_all": True,          # «Аналитика»: все отчёты одним файлом Excel
+        "show_report_builder": True,      # «Аналитика»: конструктор своих отчётов
         "show_guests_tab": True,
         "show_delivery_tab": True,
     },
@@ -188,6 +190,7 @@ DEFAULT_UI_CONFIG = {
         "show_stop_btn": True,               # Стоп-лист с экрана кухни
         "show_board_btn": True,              # Сводка: заготовки, сроки, нехватка, поставки
         "show_summary": True,                # Сколько порций каждого блюда готовить
+        "show_table_pace": True,             # Готовность всего стола и когда начинать блюдо
     }
 }
 

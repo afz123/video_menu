@@ -2,7 +2,7 @@
 
 Файл собирает `scripts/memory_sync.py`. Руками не править.
 
-Всего адресов: 176. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
+Всего адресов: 181. «Модуль» — лицензия, без которой ответ `403`. «Право» — что проверяет сервер у сотрудника; у управляющего есть все права, кроме смены тарифа. Право не указано — обычно адрес вызывает меню гостя, уличный экран или форма входа.
 
 ## Authentication
 
@@ -28,6 +28,10 @@
 | GET | `/api/v1/backoffice/{slug}/analytics/dashboard` | `get_dashboard` | analytics | view_analytics |
 | GET | `/api/v1/backoffice/{slug}/analytics/deep` | `get_deep_report` | analytics | view_analytics |
 | GET | `/api/v1/backoffice/{slug}/analytics/export` | Все отчёты периода одним файлом Excel. Деньги и зарплату получает тот, кому они открыты и на экране. | analytics | view_analytics |
+| GET | `/api/v1/backoffice/{slug}/analytics/reports` | Из чего собирают отчёт и что уже сохранено. | analytics | view_analytics |
+| POST | `/api/v1/backoffice/{slug}/analytics/reports/run` | `run_report` | analytics | view_analytics |
+| POST | `/api/v1/backoffice/{slug}/analytics/reports` | Отчёт с тем же названием заменяется. | analytics | view_analytics |
+| DELETE | `/api/v1/backoffice/{slug}/analytics/reports/{report_id}` | `delete_report` | analytics | view_analytics |
 | GET | `/api/v1/backoffice/{slug}/analytics/settings` | `get_settings` | analytics | view_analytics |
 | PUT | `/api/v1/backoffice/{slug}/analytics/settings` | `save_settings` | analytics | manage_settings |
 
@@ -214,6 +218,7 @@
 | Метод | Адрес | Что делает | Модуль | Право |
 |---|---|---|---|---|
 | GET | `/api/v1/guest/{slug}/table-bill` | Открытый счёт стола со всеми заказами. Его видит тот, кто за столом: по подписи QR-кода или по ключу сессии, | pos |  |
+| PUT | `/api/v1/guest/{slug}/table-cart` | Что выбирают за столом. Доступ только по подписи QR-кода: по одному номеру чужой стол не увидеть. | ordering |  |
 | POST | `/api/v1/guest/{slug}/feedback` | Оценка визита без запроса счёта. Ставит тот, кто заказывал; повторная оценка заменяет прежнюю. | service_dispatch |  |
 | POST | `/api/v1/guest/{slug}/booking` | `booking_status` |  |  |
 | POST | `/api/v1/guest/{slug}/booking/cancel` | `cancel_booking` |  |  |

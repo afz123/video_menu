@@ -7,7 +7,7 @@ import { AdminLogin } from '../admin/AdminLogin';
 import { canOpen } from '../backoffice';
 import { kdsAccessMessage } from './access';
 import { DishSheet, KitchenBoard } from './KitchenPanels';
-import { cookingSummary, departmentTickets, dishId, hasNewTickets, isDone, ticketTitle } from './tickets';
+import { cookingSummary, departmentTickets, dishId, hasNewTickets, isDone, tablePace, ticketTitle } from './tickets';
 import { 
   Flame, Utensils, CheckCircle2, Clock, AlertTriangle, 
   Volume2, VolumeX, ArrowRight, RefreshCw, ChefHat, BellRing,
@@ -43,6 +43,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
   const knownIdsRef = useRef(null); // номера тикетов прошлого опроса, null — опроса ещё не было
   const [actionError, setActionError] = useState(null);
   const [hasRecipes, setHasRecipes] = useState(false);
+  const [cookMinutes, setCookMinutes] = useState({});
   const [board, setBoard] = useState(null);
   const [boardError, setBoardError] = useState(null);
   const [showBoard, setShowBoard] = useState(false);
@@ -96,6 +97,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
           }
 
           setHasRecipes(Boolean(kdsRes.has_recipes));
+          setCookMinutes(kdsRes.cook_minutes || {});
           acceptOrders(kdsRes.orders || []);
           return;
         }
@@ -219,6 +221,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
 
   const filteredOrders = useMemo(() => departmentTickets(orders, activeDepartment), [orders, activeDepartment]);
   const summary = useMemo(() => cookingSummary(filteredOrders), [filteredOrders]);
+  const stationName = (id) => stations?.find((x) => x.id === id)?.label || { HOT: 'Горячий цех', COLD: 'Холодный цех', BAR: 'Бар' }[id] || id;
 
   if (accessMessage) {
     return (
@@ -527,6 +530,8 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
             const items = order.cart_items || [];
             const allItemsReady = items.length > 0 && items.every(isDone);
             const isDepartment = activeDepartment !== 'ALL';
+            // Считаем по полным тикетам: в ленте цеха чужие блюда скрыты, а стол ждёт и их
+            const pace = kdsUI.show_table_pace !== false ? tablePace(orders, orders.find((o) => o.id === order.id) || order, cookMinutes, minutesElapsed) : null;
 
             return (
               <div
@@ -592,6 +597,13 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                   </div>
                 </div>
 
+                {pace?.total > 1 && (
+                  <div className="kds-pace">
+                    <b>{order.is_table === false ? 'Заказ' : 'Стол'}: готово {pace.ready} из {pace.total}</b>
+                    <span>{pace.waiting.length ? `Ждём: ${pace.waiting.map(([id, n]) => `${stationName(id)} ${n}`).join(', ')}` : 'Можно подавать'}</span>
+                  </div>
+                )}
+
                 {/* Items List (Scrollable) */}
                 <div style={{
                   padding: '14px 16px',
@@ -604,6 +616,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                   {items.map((item, idx) => {
                     const isReady = item.status === 'READY';
                     const isCancelled = item.status === 'CANCELLED';
+                    const hint = pace?.hint(item);
 
                     return (
                       <div
@@ -623,7 +636,7 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                           transition: 'all 0.15s ease'
                         }}
                       >
-                        <div style={{ flex: 1 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <span style={{
                               backgroundColor: '#d4af37',
@@ -636,6 +649,8 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                               x{item.quantity || 1}
                             </span>
                             <span style={{
+                              minWidth: 0,
+                              overflowWrap: 'anywhere',
                               fontSize: '16px',
                               fontWeight: '800',
                               color: isReady ? '#86efac' : '#fff',
@@ -660,6 +675,8 @@ export const KDSLayout = ({ restaurantSlug = 'asr-royale' }) => {
                               ⏱️ {item.course}
                             </div>
                           )}
+
+                          {hint && <div className="kds-hint">{hint.after ? `После: ${hint.after}` : hint.later ? `Начать на ${hint.later} мин позже самого долгого блюда` : `Начать через ${hint.wait} мин, чтобы вышло вместе`}</div>}
 
                           {/* Modifiers & Cooking notes */}
                           {item.chosen_options?.length > 0 && (

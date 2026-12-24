@@ -145,7 +145,8 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_finance_calendar', label: 'Календарь платежей', desc: 'Будущие платежи и прогноз денег в «Финансах»' },
         { key: 'show_finance_budget', label: 'План и факт', desc: 'План на месяц и его выполнение в «Финансах»' },
         { key: 'show_deep_analytics', label: 'Зал, гости и расход сырья', desc: 'Подробные отчёты в «Аналитике»' },
-        { key: 'show_export_all', label: 'Все отчёты одним файлом', desc: 'Кнопка выгрузки в Excel в «Аналитике»' }
+        { key: 'show_export_all', label: 'Все отчёты одним файлом', desc: 'Кнопка выгрузки в Excel в «Аналитике»' },
+        { key: 'show_report_builder', label: 'Свои отчёты', desc: 'Конструктор отчётов в «Аналитике»' }
       ]
     },
     {
@@ -230,6 +231,7 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_split_bill', label: 'Деление счёта поровну', desc: 'Разделение суммы между гостями на 1–6 персон' },
         { key: 'show_delivery_btn', label: 'Доставка и самовывоз в корзине', desc: 'Гость оформляет заказ без стола. Нужны модули доставки и кассы' },
         { key: 'show_table_bill', label: 'Счёт стола на телефоне', desc: 'Гость видит общий счёт из кассы: блюда, скидку, сбор и бонусы' },
+        { key: 'show_table_cart', label: 'Общая корзина стола', desc: 'Гости видят, что выбирают соседи, и отправляют всё одним заказом. Нужен QR-код с подписью' },
         { key: 'show_smart_item_split', label: 'Деление счёта по блюдам', desc: 'Позволяет отметить личные блюда и разделить общие позиции' },
       ]
     },
@@ -288,7 +290,8 @@ export const UIConfigManager = ({ restaurantSlug, initialConfig, serviceChargePe
         { key: 'show_recipe_btn', label: 'Техкарта в заказе', desc: 'Повар открывает состав и технологию блюда. Нужен модуль склада' },
         { key: 'show_stop_btn', label: 'Стоп-лист с экрана кухни', desc: 'Повар снимает блюдо с продажи сам. Нужно право на стоп-лист' },
         { key: 'show_board_btn', label: 'Сводка кухни', desc: 'Что заготовить, что использовать первым, чего не хватит и что везут' },
-        { key: 'show_summary', label: 'Строка «Готовить»', desc: 'Сколько всего порций каждого блюда ждут кухню' }
+        { key: 'show_summary', label: 'Строка «Готовить»', desc: 'Сколько всего порций каждого блюда ждут кухню' },
+        { key: 'show_table_pace', label: 'Темп стола', desc: 'Что ещё не готово у стола и когда начинать блюдо, чтобы всё вышло вместе' }
       ]
     }
   ];
