@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Запрещает удалять и переписывать main, прогоняет проверки, если менялся не только текст.
+# Проверяется снимок отправляемого коммита: незакоммиченные правки в дереве не мешают.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-need_checks=0
+SHAS=()
 while read -r _ local_sha remote_ref remote_sha; do
   if [[ "$local_sha" =~ ^0+$ ]]; then
     [[ "$remote_ref" == refs/heads/main ]] && { echo "✗ pre-push: удаление main запрещено" >&2; exit 1; }
@@ -16,9 +17,21 @@ while read -r _ local_sha remote_ref remote_sha; do
       echo "✗ pre-push: переписывание истории main запрещено" >&2; exit 1
     fi
   fi
-  files=$(git diff --name-only "$base" "$local_sha") || need_checks=1
-  grep -qvE '\.md$|^$' <<<"$files" && need_checks=1
+  files=$(git diff --name-only "$base" "$local_sha") || files="?"
+  grep -qvE '\.md$|^$' <<<"$files" && SHAS+=("$local_sha")
 done
-(( need_checks )) || exit 0
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-"$ROOT/scripts/check.sh" >&2 || { echo "✗ pre-push: проверки не прошли, push отменён" >&2; exit 1; }
+(( ${#SHAS[@]} )) || exit 0
+
+# venv и node_modules берём из текущего дерева, а в дополнительном worktree — из основного
+MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+SNAP="$(mktemp -d)"
+trap 'rm -rf "$SNAP"' EXIT
+for sha in $(printf '%s\n' "${SHAS[@]}" | sort -u); do
+  mkdir "$SNAP/$sha"
+  git archive "$sha" | tar -x -C "$SNAP/$sha" || exit 1
+  for dep in backend/venv frontend/node_modules; do
+    if [ -d "$ROOT/$dep" ]; then ln -s "$ROOT/$dep" "$SNAP/$sha/$dep"; elif [ -d "$MAIN/$dep" ]; then ln -s "$MAIN/$dep" "$SNAP/$sha/$dep"; fi
+  done
+  (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; "$SNAP/$sha/scripts/check.sh") >&2 \
+    || { echo "✗ pre-push: проверки не прошли, push отменён" >&2; exit 1; }
+done
